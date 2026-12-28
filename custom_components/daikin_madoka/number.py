@@ -62,7 +62,5 @@ class MadokaDisplayNumber(MadokaEntity, NumberEntity):
         """Write this level alone, as the official app does."""
         await self._async_execute(
             f"set {self._key.replace('_', ' ')}",
-            lambda: self.controller.display.update(
-                DisplayStatus(**{self._level: int(value)})
-            ),
+            ("display", DisplayStatus(**{self._level: int(value)})),
         )

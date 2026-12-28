@@ -5,6 +5,12 @@
         "thermostat": "Thermostat (heating / cooling)",
         "ventilation": "Ventilation only (VAM / HRV)"
       }
+    },
+    "connection_mode": {
+      "options": {
+        "persistent": "Persistent connection",
+        "on_demand": "On-demand connection"
+      }
     }
   },
   "config": {
@@ -60,6 +66,7 @@
       "init": {
         "title": "Daikin Madoka options",
         "data": {
+          "connection_mode": "Connection mode",
           "scan_interval": "Poll interval (seconds)",
           "enable_energy_consumption": "Read energy consumption (today every five minutes, other periods daily)",
           "bonded_sources": "Proxies paired with this thermostat"
@@ -70,7 +77,8 @@
       }
     },
     "error": {
-      "keep_one_proxy": "Keep at least one proxy: with none, any proxy in range could start a pairing."
+      "keep_one_proxy": "Keep at least one proxy: with none, any proxy in range could start a pairing.",
+      "demand_interval": "Choose at least 60 seconds for on-demand connections."
     }
   },
   "exceptions": {
@@ -85,6 +93,9 @@
     },
     "setpoint_gap_too_small": {
       "message": "{device} needs at least {differential} °C between the low setpoint ({low} °C) and the high one ({high} °C)"
+    },
+    "command_unconfirmed": {
+      "message": "Could not confirm the action on {device} ({action}). Check the device before retrying."
     }
   },
   "entity": {
@@ -168,7 +179,12 @@
           "retrying": "Retrying",
           "pairing_slow": "Pairing not completing",
           "needs_pairing": "Needs pairing",
-          "not_advertising": "Not seen by any proxy"
+          "not_advertising": "Not seen by any proxy",
+          "idle": "Idle (disconnected)",
+          "connecting": "Connecting",
+          "busy_or_unreachable": "Busy or unreachable",
+          "connection_error": "Connection error",
+          "authentication_error": "Authentication error"
         }
       }
     },
@@ -187,6 +203,9 @@
       },
       "unit_alarm": {
         "name": "Alarm"
+      },
+      "data_stale": {
+        "name": "Data may be stale"
       }
     },
     "button": {

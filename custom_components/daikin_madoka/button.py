@@ -37,9 +37,7 @@ class MadokaResetFilterButton(MadokaEntity, ButtonEntity):
         """Reset the filter timer on the device."""
         await self._async_execute(
             "reset the filter timer",
-            lambda: self.controller.reset_clean_filter_timer.update(
-                ResetCleanFilterTimerStatus()
-            ),
+            ("reset_clean_filter_timer", ResetCleanFilterTimerStatus()),
         )
 
 

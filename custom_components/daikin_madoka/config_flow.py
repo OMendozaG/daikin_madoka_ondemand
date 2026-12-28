@@ -32,6 +32,7 @@ from homeassistant.helpers.selector import (
 from .const import (
     BRC1H_NAME_PREFIX,
     CONF_BONDED_SOURCES,
+    CONF_CONNECTION_MODE,
     CONF_DEVICE_TYPE,
     CONF_ENABLE_ENERGY,
     CONF_FRIENDLY_NAME,
@@ -44,7 +45,10 @@ from .const import (
     DEVICE_TYPE_VENTILATION,
     DOMAIN,
     MADOKA_SERVICE_UUID,
+    MIN_DEMAND_INTERVAL,
+    ON_DEMAND,
     PAIRING_WINDOW_TIMEOUT,
+    PERSISTENT,
     RSSI_DISCOVERY_FLOOR,
     VALIDATE_TIMEOUT,
 )
@@ -606,8 +610,13 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         errors: dict[str, str] = {}
 
         if user_input is not None:
+            if (
+                user_input.get(CONF_CONNECTION_MODE) == ON_DEMAND
+                and user_input[CONF_SCAN_INTERVAL] < MIN_DEMAND_INTERVAL
+            ):
+                errors[CONF_SCAN_INTERVAL] = "demand_interval"
             keep = user_input.pop(CONF_BONDED_SOURCES, None)
-            if editable and keep is not None:
+            if not errors and editable and keep is not None:
                 keep = [source for source in bonded if source in keep]
                 if not keep:
                     # Empty reads as "unrestricted" everywhere: it would
@@ -622,6 +631,16 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 return self.async_create_entry(title="", data=user_input)
 
         schema: dict[Any, Any] = {
+            vol.Required(
+                CONF_CONNECTION_MODE,
+                default=entry.options.get(CONF_CONNECTION_MODE, PERSISTENT),
+            ): SelectSelector(
+                SelectSelectorConfig(
+                    options=[PERSISTENT, ON_DEMAND],
+                    translation_key=CONF_CONNECTION_MODE,
+                    mode=SelectSelectorMode.LIST,
+                )
+            ),
             vol.Required(
                 CONF_SCAN_INTERVAL,
                 default=entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),

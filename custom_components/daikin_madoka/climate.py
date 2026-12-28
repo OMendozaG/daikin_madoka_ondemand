@@ -1,8 +1,10 @@
 """Support for the Daikin Madoka HVAC."""
+
 import copy
 from typing import Any
 
 from pymadoka import (
+    Controller,
     FanSpeedEnum,
     FanSpeedStatus,
     OperationModeEnum,
@@ -43,6 +45,7 @@ from .const import (
 )
 from .coordinator import MadokaConfigEntry
 from .entity import MadokaEntity
+from .session import Write
 
 # Home Assistant 2026.11 renamed the climate temperature members to native_*
 # (the old names warn and stop working in 2027.11). Older cores only read the
@@ -190,6 +193,12 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
             self._daikin_to_mode = DAIKIN_TO_HA_MODE
 
     @property
+    def extra_state_attributes(self) -> dict[str, bool] | None:
+        """Expose stale data to dashboard cards and automation conditions."""
+        session = self.coordinator.session
+        return {"data_stale": session.stale} if session is not None else None
+
+    @property
     def _set_point(self) -> SetPointStatus | None:
         return self.controller.set_point.status
 
@@ -275,9 +284,10 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
 
     def _register_limits(
         self,
+        set_point: SetPointStatus | None = None,
     ) -> tuple[int | None, int | None, int | None, int | None]:
         """Cooling low/high, heating low/high; None where not reported (0)."""
-        set_point = self._set_point
+        set_point = set_point or self._set_point
         if set_point is None:
             return None, None, None, None
         return (
@@ -287,7 +297,9 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
             set_point.heating_upperlimit or None,
         )
 
-    def _mode_limits(self, mode: OperationModeEnum | None) -> tuple[float, float]:
+    def _mode_limits(
+        self, mode: OperationModeEnum | None, set_point: SetPointStatus | None = None
+    ) -> tuple[float, float]:
         """Range a single target may take in mode without losing the write.
 
         It mirrors the pair async_set_temperature builds: every register that
@@ -296,10 +308,10 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
         A limit the device does not report bounds nothing, so the fallback
         MIN_TEMP/MAX_TEMP is never shrunk by the differential.
         """
-        set_point = self._set_point
+        set_point = set_point or self._set_point
         if set_point is None:
             return MIN_TEMP, MAX_TEMP
-        cool_low, cool_high, heat_low, heat_high = self._register_limits()
+        cool_low, cool_high, heat_low, heat_high = self._register_limits(set_point)
         gap = set_point.min_differential or 0
 
         def shifted(limit: int | None, delta: int) -> int | None:
@@ -371,8 +383,25 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
         """
         if self._is_ventilation:
             return
-        set_point = self._set_point
-        device_mode = self._device_mode
+        if self.coordinator.session is not None:
+            await self.coordinator.session.command(
+                "set target temperature",
+                lambda controller: self._temperature_writes(controller, kwargs),
+                read_setpoint=True,
+            )
+            return
+        writes = self._temperature_writes(self.controller, kwargs)
+        if len(writes) > 1:
+            await self._async_execute("set HVAC mode", *writes[:-1])
+        await self._async_execute("set target temperature", writes[-1])
+
+    def _temperature_writes(
+        self, controller: Controller, kwargs: dict[str, Any]
+    ) -> list[Write]:
+        """Validate and build the entire command from one set of registers."""
+        set_point = controller.set_point.status
+        mode_status = controller.operation_mode.status
+        device_mode = mode_status.operation_mode if mode_status is not None else None
         if set_point is None or device_mode is None:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -407,7 +436,7 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
         if target_low is not None or target_high is not None:
             # Each range handle rides its own register, so HA's one
             # min_temp/max_temp cannot bound both: check them here.
-            cool_low, cool_high, heat_low, heat_high = self._register_limits()
+            cool_low, cool_high, heat_low, heat_high = self._register_limits(set_point)
             if target_low is not None:
                 self._check_in_range(
                     new_status.heating_set_point,
@@ -434,7 +463,9 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
                 )
 
         if target is not None:
-            self._check_in_range(round(target), *self._mode_limits(operation_mode))
+            self._check_in_range(
+                round(target), *self._mode_limits(operation_mode, set_point)
+            )
             if not set_point.range_enabled:
                 # A unit configured for single-setpoint logic (range_enabled = 0)
                 # applies the whole pair, so both registers have to carry a
@@ -473,12 +504,9 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
                     new_status.heating_set_point, round(target) - differential
                 )
 
-        if hvac_mode is not None:
-            await self.async_set_hvac_mode(hvac_mode)
-        await self._async_execute(
-            "set target temperature",
-            lambda: self.controller.set_point.update(new_status),
-        )
+        writes = self._hvac_writes(hvac_mode) if hvac_mode is not None else []
+        writes.append(("set_point", new_status))
+        return writes
 
     @property
     def hvac_mode(self) -> HVACMode | None:
@@ -540,24 +568,19 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
         mode); every other mode writes the operation mode and turns the unit
         on in the same session.
         """
-        calls = []
+        await self._async_execute("set HVAC mode", *self._hvac_writes(hvac_mode))
+
+    def _hvac_writes(self, hvac_mode: HVACMode) -> list[Write]:
+        writes: list[Write] = []
         if hvac_mode != HVACMode.OFF:
             daikin_mode = self._mode_to_daikin.get(hvac_mode)
             if daikin_mode is None:
                 raise ServiceValidationError(
                     f"HVAC mode {hvac_mode} is not supported by this device"
                 )
-            calls.append(
-                lambda: self.controller.operation_mode.update(
-                    OperationModeStatus(daikin_mode)
-                )
-            )
-        calls.append(
-            lambda: self.controller.power_state.update(
-                PowerStateStatus(hvac_mode != HVACMode.OFF)
-            )
-        )
-        await self._async_execute("set HVAC mode", *calls)
+            writes.append(("operation_mode", OperationModeStatus(daikin_mode)))
+        writes.append(("power_state", PowerStateStatus(hvac_mode != HVACMode.OFF)))
+        return writes
 
     @property
     def fan_mode(self) -> str | None:
@@ -587,18 +610,20 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
         if self._is_ventilation:
             await self._async_execute(
                 "set fan mode",
-                lambda: self.controller.ventilation.update(
-                    VentilationStatus(fan_speed=HA_FAN_MODE_TO_DAIKIN.get(fan_mode))
+                (
+                    "ventilation",
+                    VentilationStatus(fan_speed=HA_FAN_MODE_TO_DAIKIN.get(fan_mode)),
                 ),
             )
             return
         await self._async_execute(
             "set fan mode",
-            lambda: self.controller.fan_speed.update(
+            (
+                "fan_speed",
                 FanSpeedStatus(
                     HA_FAN_MODE_TO_DAIKIN.get(fan_mode),
                     HA_FAN_MODE_TO_DAIKIN.get(fan_mode),
-                )
+                ),
             ),
         )
 
@@ -646,20 +671,16 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
             )
         await self._async_execute(
             "set ventilation mode",
-            lambda: self.controller.ventilation.update(
-                VentilationStatus(ventilation_mode=mode)
-            ),
+            ("ventilation", VentilationStatus(ventilation_mode=mode)),
         )
 
     async def async_turn_on(self) -> None:
         """Turn device on."""
-        await self._async_execute(
-            "turn on", lambda: self.controller.power_state.update(PowerStateStatus(True))
-        )
+        await self._async_execute("turn on", ("power_state", PowerStateStatus(True)))
 
     async def async_turn_off(self) -> None:
         """Turn device off."""
         await self._async_execute(
             "turn off",
-            lambda: self.controller.power_state.update(PowerStateStatus(False)),
+            ("power_state", PowerStateStatus(False)),
         )

@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import struct
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from time import monotonic
@@ -65,6 +65,7 @@ from .const import (
     THERMISTOR_SENSORS,
     TIMEOUT_BACKOFF_INTERVAL_S,
 )
+from .session import DemandSession
 from .util import device_for_address, entry_macs, lift_unbonded_steering
 
 _LOGGER = logging.getLogger(__name__)
@@ -689,9 +690,11 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
         scan_interval: int,
         friendly_name: str | None = None,
         energy_enabled: bool = False,
+        session_factory: Callable[[], Controller] | None = None,
     ) -> None:
         """Initialize the coordinator."""
         self.controller = controller
+        self.session = DemandSession(self, session_factory) if session_factory else None
         controller.energy_consumption = None
         self.async_apply_energy_enabled(energy_enabled)
         if _thermistor_entity_enabled(hass, controller.connection.address):
@@ -775,6 +778,8 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
             # by the first failure that carried no pairing verdict.
             self._async_slow_to_backoff_cadence()
         # Remembered so an unload can cancel it: see async_stop_polling.
+        if self.session is not None:
+            return await self.session.poll()
         self._poll_task = asyncio.current_task()
         try:
             return await self._async_update_data_inner()
@@ -811,6 +816,8 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
             # we genuinely do not know anything about it.
             self._pairing.skipped_polls += 1
             _LOGGER.debug("Skipping this poll of %s: %s", self.address, err)
+            if self.session is not None:
+                raise UpdateFailed(str(err)) from err
             if self.data and self._pairing.skipped_polls < MAX_CONSECUTIVE_SKIPS:
                 return self.data
             if self._pairing.skipped_polls >= MAX_CONSECUTIVE_SKIPS:
@@ -866,7 +873,8 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
             # refusal) must not briefly resurrect entities on stale data
             # while an ERROR repair is on screen.
             if (
-                self.last_update_success
+                self.session is None
+                and self.last_update_success
                 and self._pairing.fail_count <= STALE_GRACE
                 and self.data
                 and not isinstance(err.__cause__, PairingRequiredError)
@@ -911,7 +919,12 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
         self._async_persist_preferred_source()
         return data
 
-    async def _async_poll(self) -> dict:
+    @property
+    def advertising(self) -> bool:
+        """Whether HA sees a connectable path to this device."""
+        return bluetooth.async_address_present(self.hass, self.address, connectable=True)
+
+    async def _async_ensure_connected(self) -> None:
         """Query all device features in one BLE session.
 
         A poll is also a recovery attempt: if the connection dropped (or the
@@ -922,9 +935,7 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
             # Fail fast when the device is not even advertising: HA's BLE
             # tracker already knows, so don't burn 30s of connect attempts
             # (and a proxy connection slot) every poll for an absent device.
-            if not bluetooth.async_address_present(
-                self.hass, self.address, connectable=True
-            ):
+            if not self.advertising:
                 raise _NotAdvertising(f"Device {self.address} is not advertising")
             if self._pairing.suspended and not self._pairing.pairing_window:
                 # Deliberately do NOT touch the device: a concluded pairing
@@ -973,7 +984,10 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
                     # that the attempt is over, honour it.
                     self._async_close_expired_pairing_window()
 
-        energy =self.controller.energy_consumption
+    async def _async_poll(self) -> dict:
+        """Query all features after connecting through the usual pairing guards."""
+        await self._async_ensure_connected()
+        energy = self.controller.energy_consumption
         use_cached_energy = energy is not None and energy.cache_is_fresh
         if use_cached_energy:
             # Controller.update() counts every Feature.query() return as a device
@@ -998,7 +1012,10 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
         finally:
             if use_cached_energy:
                 self.controller.energy_consumption = energy
-        self._async_drop_silent_features(before)
+        if self.session is None:
+            self._async_drop_silent_features(before)
+        else:
+            self.session.validate_read(before)
 
         # Snapshot (per-feature dict copies) so coordinator.data is not a live
         # view of controller state.
@@ -1139,6 +1156,18 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
         # came to do — give up this cycle and let the next poll retry. Combined
         # with the timeout backoff, a stalling device polls rarely and therefore
         # contends rarely.
+        if self.session is not None and not self._pairing.pairing_window:
+            # One walk of the eligible paths per unattended session. After
+            # transient failures start() otherwise loops until its timeout.
+            conn = self.controller.connection
+            candidates = conn.candidates_callback
+            if candidates is not None:
+
+                def one_round() -> list:
+                    conn.candidates_callback = list
+                    return candidates()
+
+                conn.candidates_callback = one_round
         lock = _async_connect_lock(self.hass)
         try:
             async with asyncio.timeout(connect_budget):
@@ -1182,6 +1211,8 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
         # A connect that authenticates but whose controller.update() then fails
         # used to record nothing at all, and on_disconnect clears
         # connected_source, so the evidence was simply lost.
+        if self.session is not None:
+            self.session.set_link("connected")
         self._async_record_bonded_source()
         self._async_note_timeouts_before_connect()
 
@@ -1230,6 +1261,9 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
 
     async def async_reconnect(self) -> None:
         """Force a fresh BLE connection, then refresh."""
+        if self.session is not None:
+            await self.session.reconnect()
+            return
         conn = self.controller.connection
         try:
             async with asyncio.timeout(STOP_TIMEOUT):
@@ -2273,6 +2307,8 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
         was locked out of its own thermostat. Cancelled rather than awaited:
         waiting could take two connect budgets for an attempt nobody wants.
         """
+        if self.session is not None:
+            await self.session.shutdown()
         await self.async_shutdown()
         task = self._poll_task
         if task is None or task.done() or task is asyncio.current_task():

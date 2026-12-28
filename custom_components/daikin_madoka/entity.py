@@ -1,8 +1,5 @@
 """Base entity for Daikin Madoka."""
 
-from collections.abc import Awaitable, Callable
-from typing import Any
-
 from pymadoka import ConnectionException, Controller
 
 from homeassistant.exceptions import HomeAssistantError
@@ -11,6 +8,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import MadokaCoordinator
+from .session import Write
 
 
 class MadokaEntity(CoordinatorEntity[MadokaCoordinator]):
@@ -18,7 +16,9 @@ class MadokaEntity(CoordinatorEntity[MadokaCoordinator]):
 
     _attr_has_entity_name = True
 
-    def __init__(self, coordinator: MadokaCoordinator, suffix: str | None = None) -> None:
+    def __init__(
+        self, coordinator: MadokaCoordinator, suffix: str | None = None
+    ) -> None:
         """Initialize the entity; suffix=None claims the device unique_id (climate)."""
         super().__init__(coordinator)
         address = coordinator.address
@@ -27,6 +27,8 @@ class MadokaEntity(CoordinatorEntity[MadokaCoordinator]):
     @property
     def controller(self) -> Controller:
         """Return the pymadoka controller."""
+        if self.coordinator.session is not None:
+            return self.coordinator.session.confirmed
         return self.coordinator.controller
 
     @property
@@ -34,17 +36,14 @@ class MadokaEntity(CoordinatorEntity[MadokaCoordinator]):
         """Return device registry information."""
         return self.coordinator.device_info
 
-    async def _async_execute(
-        self, action: str, *calls: Callable[[], Awaitable[Any]]
-    ) -> None:
-        """Run device write commands, surface failures, refresh shared state.
-
-        Each call is a zero-arg callable returning an awaitable, so a failure
-        in an earlier command never leaves an unawaited coroutine behind.
-        """
+    async def _async_execute(self, action: str, *writes: Write) -> None:
+        """Execute all writes for this action in the same session."""
+        if self.coordinator.session is not None:
+            await self.coordinator.session.command(action, lambda _: writes)
+            return
         try:
-            for call in calls:
-                await call()
+            for key, status in writes:
+                await getattr(self.controller, key).update(status)
         except (ConnectionAbortedError, ConnectionException, TimeoutError) as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,

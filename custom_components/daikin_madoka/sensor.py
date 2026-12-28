@@ -33,6 +33,8 @@ from .const import (
     DEVICE_TYPE_VENTILATION,
     DOMAIN,
     ENERGY_PARAMETERS,
+    ON_DEMAND,
+    PERSISTENT,
     THERMISTOR_SENSORS,
 )
 from .coordinator import MadokaConfigEntry, MadokaCoordinator
@@ -307,7 +309,7 @@ class MadokaConnectionSourceSensor(MadokaLinkSensor):
     @property
     def native_value(self) -> str | None:
         """Return the active or preferred BLE source."""
-        connection = self.controller.connection
+        connection = self.coordinator.controller.connection
         if connection.connection_status is ConnectionStatus.CONNECTED:
             source = connection.connected_source
             # Since pymadoka-ng 0.3.11 a local adapter usually reports its own
@@ -343,11 +345,22 @@ class MadokaConnectionStatusSensor(MadokaLinkSensor):
 
     def __init__(self, coordinator: MadokaCoordinator) -> None:
         super().__init__(coordinator, "connection_status")
+        if coordinator.session is not None:
+            self._attr_options = [
+                "idle",
+                "connecting",
+                "connected",
+                "busy_or_unreachable",
+                "connection_error",
+                "authentication_error",
+            ]
 
     @property
     def native_value(self) -> str:
         """Return the most specific diagnosis that currently applies."""
         coordinator = self.coordinator
+        if coordinator.session is not None:
+            return coordinator.session.link
         if (
             self.controller.connection.connection_status is ConnectionStatus.CONNECTED
             and coordinator.last_update_success
@@ -375,6 +388,25 @@ class MadokaConnectionStatusSensor(MadokaLinkSensor):
         ):
             return "not_advertising"
         return "retrying"
+
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        """Expose freshness separately from whether the radio is currently in use."""
+        c = self.coordinator
+        session = c.session
+        if session is None:
+            return {"connection_mode": PERSISTENT}
+        return {
+            "connection_mode": ON_DEMAND,
+            "last_poll": "failed" if session.failures else (
+                "success" if session.last_poll else "pending"
+            ),
+            "last_successful_poll": session.last_poll,
+            "consecutive_failed_polls": session.failures,
+            "data_stale": session.stale,
+            "last_error": session.error,
+        }
 
 
 class MadokaRuntimeSensor(MadokaEntity, RestoreSensor):
@@ -412,7 +444,9 @@ class MadokaRuntimeSensor(MadokaEntity, RestoreSensor):
     def _is_on(self) -> bool:
         ps = self.controller.power_state.status
         return bool(
-            self.coordinator.last_update_success and ps is not None and ps.turn_on
+            self.coordinator.last_update_success
+            and (self.coordinator.session is None or not self.coordinator.session.stale)
+            and ps is not None and ps.turn_on
         )
 
     @callback

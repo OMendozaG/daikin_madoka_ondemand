@@ -399,6 +399,7 @@ def _listener_entry(hass, options: dict, enabled_at_setup: bool):
     )
     entry.add_to_hass(hass)
     coordinator = MagicMock()
+    coordinator.session = None
     coordinator.energy_enabled = enabled_at_setup
     entry.runtime_data = {"D0:CF:13:0F:11:F6": coordinator}
     return entry, coordinator

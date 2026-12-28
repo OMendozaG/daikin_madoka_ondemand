@@ -5,6 +5,12 @@
         "thermostat": "Termostato (calefacción / refrigeración)",
         "ventilation": "Solo ventilación (VAM / HRV)"
       }
+    },
+    "connection_mode": {
+      "options": {
+        "persistent": "Conexión permanente",
+        "on_demand": "Conexión bajo demanda"
+      }
     }
   },
   "config": {
@@ -60,6 +66,7 @@
       "init": {
         "title": "Opciones de Daikin Madoka",
         "data": {
+          "connection_mode": "Modo de conexión",
           "scan_interval": "Intervalo de sondeo (segundos)",
           "enable_energy_consumption": "Leer el consumo de energía (hoy cada cinco minutos, otros períodos diariamente)",
           "bonded_sources": "Proxies emparejados con este termostato"
@@ -70,7 +77,8 @@
       }
     },
     "error": {
-      "keep_one_proxy": "Mantenga al menos un proxy: sin ninguno, cualquier proxy al alcance podría iniciar un emparejamiento."
+      "keep_one_proxy": "Mantenga al menos un proxy: sin ninguno, cualquier proxy al alcance podría iniciar un emparejamiento.",
+      "demand_interval": "Selecciona al menos 60 segundos para la conexión bajo demanda."
     }
   },
   "exceptions": {
@@ -85,6 +93,9 @@
     },
     "setpoint_gap_too_small": {
       "message": "{device} necesita al menos {differential} °C entre la consigna baja ({low} °C) y la alta ({high} °C)"
+    },
+    "command_unconfirmed": {
+      "message": "No se pudo confirmar la acción en {device} ({action}). Comprueba el mando antes de reintentar."
     }
   },
   "entity": {
@@ -168,7 +179,12 @@
           "retrying": "Reintentando",
           "pairing_slow": "El emparejamiento no se completa",
           "needs_pairing": "Requiere emparejamiento",
-          "not_advertising": "Ningún proxy lo detecta"
+          "not_advertising": "Ningún proxy lo detecta",
+          "idle": "En espera (desconectado)",
+          "connecting": "Conectando",
+          "busy_or_unreachable": "Ocupado o inaccesible",
+          "connection_error": "Error de conexión",
+          "authentication_error": "Error de autenticación"
         }
       }
     },
@@ -187,6 +203,9 @@
       },
       "unit_alarm": {
         "name": "Alarma"
+      },
+      "data_stale": {
+        "name": "Datos posiblemente desactualizados"
       }
     },
     "button": {

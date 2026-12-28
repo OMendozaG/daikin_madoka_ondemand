@@ -1,6 +1,7 @@
 """Platform for the Daikin BRC1H (Madoka) thermostat."""
 import asyncio
 import logging
+from functools import partial
 
 from pymadoka import (
     DEVICE_TYPE_THERMOSTAT as LIB_DEVICE_TYPE_THERMOSTAT,
@@ -21,6 +22,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import (
     CONF_BONDED_SOURCES,
+    CONF_CONNECTION_MODE,
     CONF_DEVICE_TYPE,
     CONF_ENABLE_ENERGY,
     CONF_FRIENDLY_NAME,
@@ -30,6 +32,9 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     DEVICE_TYPE_VENTILATION,
     DOMAIN,
+    MIN_DEMAND_INTERVAL,
+    ON_DEMAND,
+    PERSISTENT,
     STOP_TIMEOUT,
 )
 from .coordinator import (
@@ -41,6 +46,7 @@ from .coordinator import (
 )
 from .frontend import async_register_card
 from .util import (
+    bonded_paths,
     build_candidates,
     device_entry_ids,
     entry_macs,
@@ -141,6 +147,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: MadokaConfigEntry) -> bo
         single_device = False
 
     scan_interval = entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+    demand = entry.options.get(CONF_CONNECTION_MODE, PERSISTENT) == ON_DEMAND
+    if demand:
+        scan_interval = max(MIN_DEMAND_INTERVAL, scan_interval)
     energy_enabled = entry.options.get(CONF_ENABLE_ENERGY, False)
 
     coordinators: dict[str, MadokaCoordinator] = {}
@@ -166,7 +175,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: MadokaConfigEntry) -> bo
             """
             # Legacy multi-MAC entries share one entry, so no per-device bond
             # list can be right for all of them.
-            if not single_device:
+            if not single_device and not demand:
                 return None
             # A user standing at the thermostat is deliberately pairing a new
             # proxy — the only way one ever enters CONF_BONDED_SOURCES.
@@ -177,14 +186,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: MadokaConfigEntry) -> bo
             if state is not None and state.pairing_window:
                 return None
             preferred = entry.data.get(CONF_PREFERRED_SOURCE)
-            return entry.data.get(CONF_BONDED_SOURCES) or (
+            known = entry.data.get(CONF_BONDED_SOURCES) or (
                 [preferred] if preferred else None
             )
+            if demand:
+                # An empty collection means unrestricted to pymadoka. A
+                # non-MAC sentinel vetoes even a late change of HA route.
+                return bonded_paths(hass, mac, known or []) or ["no-bond"]
+            return known
 
         def _allowed_sources(mac=mac):
             """Veto handed to pymadoka, applied to the path HA really used.
 
-            Fails OPEN, which is the exact opposite of _candidates below, and
+            Persistent mode fails OPEN, which is the exact opposite of _candidates below, and
             deliberately so: this callback can only ever REMOVE a pairing
             opportunity. If it breaks, the worst outcome of ignoring it is the
             pre-existing behaviour (a possible pairing prompt); the worst
@@ -194,6 +208,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: MadokaConfigEntry) -> bo
             try:
                 allowed = _allowed_sources_for(mac)
             except Exception:
+                if demand:
+                    return ["no-bond"]
                 _LOGGER.exception(
                     "Could not determine the bonded proxies for %s; leaving "
                     "the pairing restriction off for this attempt",
@@ -290,7 +306,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: MadokaConfigEntry) -> bo
 
         # reconnect=False: the coordinator is the single reconnect owner; a
         # library-side background reconnect task would race it.
-        controller = Controller(
+        factory = partial(
+            Controller,
             mac,
             hass=hass,
             name=friendly_name,
@@ -301,8 +318,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: MadokaConfigEntry) -> bo
         )
         coordinator = MadokaCoordinator(
             hass,
-            controller,
+            factory(),
             scan_interval,
+            session_factory=factory if demand else None,
             friendly_name=friendly_name,
             energy_enabled=energy_enabled,
         )
@@ -368,13 +386,18 @@ async def _async_update_listener(
     update_interval here used to silently disarm an active timeout backoff.
     """
     scan_interval = entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+    demand = entry.options.get(CONF_CONNECTION_MODE, PERSISTENT) == ON_DEMAND
+    if demand:
+        scan_interval = max(MIN_DEMAND_INTERVAL, scan_interval)
     energy_enabled = entry.options.get(CONF_ENABLE_ENERGY, False)
     coordinators = entry.runtime_data.values()
     if any(
-        coordinator.energy_enabled != energy_enabled for coordinator in coordinators
+        coordinator.energy_enabled != energy_enabled
+        or (coordinator.session is not None) != demand
+        for coordinator in coordinators
     ):
-        # The energy option decides which entities exist, and entities are only
-        # created at setup: this is the one change that needs a reload. It costs
+        # Energy and connection mode decide which entities exist at setup.
+        # A reload costs
         # a reconnect, which is acceptable for a deliberate, rare action; the
         # verdict writes that fire this listener all day never get here.
         hass.config_entries.async_schedule_reload(entry.entry_id)
@@ -400,7 +423,8 @@ async def async_unload_entry(
         for coordinator in config_entry.runtime_data.values():
             await coordinator.async_stop_polling()
             coordinator.async_shutdown_extras()
-            await _safe_stop(coordinator.controller)
+            if coordinator.session is None:
+                await _safe_stop(coordinator.controller)
         # Drop the in-memory verdicts. The entry keeps its persisted copy, so
         # a reload or a restart picks the diagnosis straight back up; but a
         # DELETED entry takes that copy with it, so deleting and re-adding a

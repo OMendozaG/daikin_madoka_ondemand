@@ -106,6 +106,24 @@ def _path_source(scanner_device: "bluetooth.BluetoothScannerDevice") -> str | No
     return None
 
 
+def bonded_paths(hass: HomeAssistant, address: str, known: list[str]) -> list[str]:
+    """Restrict unattended sessions to previously authenticated routes.
+
+    BlueZ includes its actual pairing flag in BLEDevice.details, even for
+    legacy entries. ESPHome advertises no equivalent, so require a recorded
+    successful session for those scanners.
+    """
+    sources = []
+    for path in bluetooth.async_scanner_devices_by_address(hass, address, connectable=True):
+        source = _path_source(path)
+        details = path.ble_device.details
+        props = details.get("props") if isinstance(details, dict) else None
+        paired = props.get("Paired") if isinstance(props, dict) else None
+        if source and (paired is True or (paired is None and source in known)):
+            sources.append(source)
+    return sources
+
+
 def _has_free_slot(scanner_device: "bluetooth.BluetoothScannerDevice") -> bool:
     """True unless the scanner positively reports zero free connection slots.
 

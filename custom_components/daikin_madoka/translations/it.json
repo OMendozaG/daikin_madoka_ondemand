@@ -5,6 +5,12 @@
         "thermostat": "Termostato (riscaldamento / raffrescamento)",
         "ventilation": "Solo ventilazione (VAM / HRV)"
       }
+    },
+    "connection_mode": {
+      "options": {
+        "persistent": "Connessione permanente",
+        "on_demand": "Connessione su richiesta"
+      }
     }
   },
   "config": {
@@ -60,6 +66,7 @@
       "init": {
         "title": "Opzioni Daikin Madoka",
         "data": {
+          "connection_mode": "Modalità di connessione",
           "scan_interval": "Intervallo di interrogazione (secondi)",
           "enable_energy_consumption": "Leggi il consumo energetico (oggi ogni cinque minuti, gli altri periodi una volta al giorno)",
           "bonded_sources": "Proxy associati a questo termostato"
@@ -70,7 +77,8 @@
       }
     },
     "error": {
-      "keep_one_proxy": "Mantieni almeno un proxy: senza nessuno, qualsiasi proxy nel raggio potrebbe avviare un'associazione."
+      "keep_one_proxy": "Mantieni almeno un proxy: senza nessuno, qualsiasi proxy nel raggio potrebbe avviare un'associazione.",
+      "demand_interval": "Seleziona almeno 60 secondi per la connessione su richiesta."
     }
   },
   "exceptions": {
@@ -85,6 +93,9 @@
     },
     "setpoint_gap_too_small": {
       "message": "{device} richiede almeno {differential} °C tra il setpoint basso ({low} °C) e quello alto ({high} °C)"
+    },
+    "command_unconfirmed": {
+      "message": "Impossibile confermare il comando su {device} ({action}). Controlla il dispositivo prima di riprovare."
     }
   },
   "entity": {
@@ -168,7 +179,12 @@
           "retrying": "Nuovo tentativo",
           "pairing_slow": "Associazione non completata",
           "needs_pairing": "Associazione necessaria",
-          "not_advertising": "Non rilevato da alcun proxy"
+          "not_advertising": "Non rilevato da alcun proxy",
+          "idle": "In attesa (disconnesso)",
+          "connecting": "Connessione in corso",
+          "busy_or_unreachable": "Occupato o irraggiungibile",
+          "connection_error": "Errore di connessione",
+          "authentication_error": "Errore di autenticazione"
         }
       }
     },
@@ -187,6 +203,9 @@
       },
       "unit_alarm": {
         "name": "Allarme"
+      },
+      "data_stale": {
+        "name": "Dati potenzialmente obsoleti"
       }
     },
     "button": {

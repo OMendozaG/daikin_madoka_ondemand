@@ -15,12 +15,14 @@ from homeassistant.data_entry_flow import FlowResultType
 from custom_components.daikin_madoka.config_flow import FlowHandler
 from custom_components.daikin_madoka.const import (
     CONF_BONDED_SOURCES,
+    CONF_CONNECTION_MODE,
     CONF_ENABLE_ENERGY,
     CONF_FRIENDLY_NAME,
     CONF_MAC,
     CONF_PAIRING_STATE,
     CONF_PREFERRED_SOURCE,
     DOMAIN,
+    PERSISTENT,
 )
 
 MAC = "AA:BB:CC:DD:EE:FF"
@@ -39,6 +41,7 @@ async def test_energy_polling_option_defaults_off(hass: HomeAssistant) -> None:
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.FORM
     assert result["data_schema"]({}) == {
+        CONF_CONNECTION_MODE: PERSISTENT,
         CONF_SCAN_INTERVAL: 60,
         CONF_ENABLE_ENERGY: False,
     }

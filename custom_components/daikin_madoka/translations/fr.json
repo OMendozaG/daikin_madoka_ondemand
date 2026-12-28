@@ -5,6 +5,12 @@
         "thermostat": "Thermostat (chauffage / climatisation)",
         "ventilation": "Ventilation seule (VAM / HRV)"
       }
+    },
+    "connection_mode": {
+      "options": {
+        "persistent": "Connexion permanente",
+        "on_demand": "Connexion à la demande"
+      }
     }
   },
   "config": {
@@ -60,6 +66,7 @@
       "init": {
         "title": "Options Daikin Madoka",
         "data": {
+          "connection_mode": "Mode de connexion",
           "scan_interval": "Intervalle d'interrogation (secondes)",
           "enable_energy_consumption": "Lire la consommation d'énergie (aujourd'hui toutes les cinq minutes, autres périodes chaque jour)",
           "bonded_sources": "Proxys appairés avec ce thermostat"
@@ -70,7 +77,8 @@
       }
     },
     "error": {
-      "keep_one_proxy": "Gardez au moins un proxy : sans aucun, n'importe quel proxy à portée pourrait lancer un appairage."
+      "keep_one_proxy": "Gardez au moins un proxy : sans aucun, n'importe quel proxy à portée pourrait lancer un appairage.",
+      "demand_interval": "Choisissez au moins 60 secondes pour la connexion à la demande."
     }
   },
   "exceptions": {
@@ -85,6 +93,9 @@
     },
     "setpoint_gap_too_small": {
       "message": "{device} exige au moins {differential} °C d'écart entre la consigne basse ({low} °C) et la consigne haute ({high} °C)"
+    },
+    "command_unconfirmed": {
+      "message": "Impossible de confirmer la commande sur {device} ({action}). Vérifiez l’appareil avant de réessayer."
     }
   },
   "entity": {
@@ -168,7 +179,12 @@
           "retrying": "Nouvelle tentative",
           "pairing_slow": "Appairage qui n'aboutit pas",
           "needs_pairing": "Appairage requis",
-          "not_advertising": "Vu par aucun proxy"
+          "not_advertising": "Vu par aucun proxy",
+          "idle": "En attente (déconnecté)",
+          "connecting": "Connexion en cours",
+          "busy_or_unreachable": "Occupé ou inaccessible",
+          "connection_error": "Erreur de connexion",
+          "authentication_error": "Erreur d’authentification"
         }
       }
     },
@@ -187,6 +203,9 @@
       },
       "unit_alarm": {
         "name": "Alarme"
+      },
+      "data_stale": {
+        "name": "Données potentiellement périmées"
       }
     },
     "button": {

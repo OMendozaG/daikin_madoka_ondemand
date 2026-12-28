@@ -74,12 +74,34 @@ async def async_setup_entry(
     entities: list[BinarySensorEntity] = []
     for coordinator in entry.runtime_data.values():
         entities.append(MadokaFilterBinarySensor(coordinator))
+        if coordinator.session is not None:
+            entities.append(MadokaStaleSensor(coordinator))
         if not is_ventilation:
             entities.extend(
                 MadokaUnitStatusBinarySensor(coordinator, description)
                 for description in UNIT_STATUS_SENSORS
             )
     async_add_entities(entities)
+
+
+class MadokaStaleSensor(MadokaEntity, BinarySensorEntity):
+    """Show an HA problem whenever the last confirmed state is uncertain."""
+
+    _attr_translation_key = "data_stale"
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator: MadokaCoordinator) -> None:
+        super().__init__(coordinator, "data_stale")
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def is_on(self) -> bool:
+        session = self.coordinator.session
+        return session is not None and session.stale
 
 
 class MadokaFilterBinarySensor(MadokaEntity, BinarySensorEntity):
