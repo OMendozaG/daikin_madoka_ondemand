@@ -8,14 +8,16 @@
       "connectable": true
     }
   ],
-  "codeowners": ["@dasimon135", "@andreaippo"],
+  "categories": ["climate.thermostats_heating"],
+  "codeowners": ["@OMendozaG"],
   "config_flow": true,
+  "connectivity": ["bluetooth"],
   "dependencies": ["bluetooth", "bluetooth_adapters", "frontend", "http"],
-  "documentation": "https://github.com/dasimon135/daikin_madoka",
+  "documentation": "https://github.com/OMendozaG/daikin_madoka_ondemand",
   "integration_type": "device",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/dasimon135/daikin_madoka/issues",
+  "issue_tracker": "https://github.com/OMendozaG/daikin_madoka_ondemand/issues",
   "loggers": ["pymadoka"],
   "requirements": ["pymadoka-ng==0.7.1"],
-  "version": "3.16.2"
+  "version": "3.16.3b1"
 }
