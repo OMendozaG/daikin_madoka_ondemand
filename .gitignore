@@ -145,7 +145,6 @@ POST_HA*
 # Local AI/editor settings
 # Personal Claude Code permissions, never shared
 .claude/settings.local.json
-AGENTS.md
 CONTEXT.md
 
 # ESPHome build output. `esphome compile esphome/tests/*.yaml` drops a
