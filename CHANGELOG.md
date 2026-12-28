@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## 3.16.3b1 — On-demand preview (2026-12-28)
+
+- Add persistent (default) and on-demand connection modes to the options flow.
+- Serialize short sessions, verify writes, keep the last confirmed state and
+  expose stale data, poll failures and connection diagnostics.
+- Retain the integration domain and existing Bluetooth library. Test with
+  [the manual checklist](docs/pruebas-es.md) before relying on automation.
+- Built on upstream v3.16.2 plus the following changes already merged on main.
+
+## Upstream changes since v3.16.2
 
 ### Bluetooth proxies are set up before the integration
 

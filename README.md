@@ -1,18 +1,146 @@
-# Daikin Madoka — Home Assistant integration
+# Daikin Madoka On-Demand for Home Assistant
 
-[![Release](https://img.shields.io/github/v/release/dasimon135/daikin_madoka)](https://github.com/dasimon135/daikin_madoka/releases)
-[![CI](https://github.com/dasimon135/daikin_madoka/actions/workflows/ci.yml/badge.svg)](https://github.com/dasimon135/daikin_madoka/actions/workflows/ci.yml)
-[![Validate](https://github.com/dasimon135/daikin_madoka/actions/workflows/validate.yml/badge.svg)](https://github.com/dasimon135/daikin_madoka/actions/workflows/validate.yml)
-[![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://github.com/hacs/integration)
-[![License](https://img.shields.io/github/license/dasimon135/daikin_madoka)](LICENSE)
+[![CI](https://github.com/OMendozaG/daikin_madoka_ondemand/actions/workflows/ci.yml/badge.svg)](https://github.com/OMendozaG/daikin_madoka_ondemand/actions/workflows/ci.yml)
+[![Validate](https://github.com/OMendozaG/daikin_madoka_ondemand/actions/workflows/validate.yml/badge.svg)](https://github.com/OMendozaG/daikin_madoka_ondemand/actions/workflows/validate.yml)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Control a Daikin **BRC1H "Madoka"** wall thermostat from Home Assistant, over
-Bluetooth. Temperature, mode, fan speed and filter alerts become ordinary Home
-Assistant entities. No cloud account, no Daikin app, nothing leaves your home.
+**Hardware testing preview [v3.16.3b1](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/tag/v3.16.3b1)** · [Guía de instalación y pruebas en español](docs/pruebas-es.md)
+
+Fork of [dasimon135/daikin_madoka](https://github.com/dasimon135/daikin_madoka).
+A BRC1H accepts one Bluetooth client. The new **On-demand connection**
+option frees the link between operations so Madoka Assistant can take a turn.
+Persistent connection stays the default. This preview needs testing with real
+hardware. Hardware reports in the original guide below refer to upstream.
 
 ![A Daikin BRC1H Madoka thermostat mounted on a wall](images/madoka.png)
 
----
+## Install the preview
+
+**Already using Daikin Madoka?** Keep the configured integration, its device,
+entity IDs, automations and Bluetooth keys. Make a full Home Assistant backup,
+pause automatic updates for the original package and pause climate automations.
+Download [daikin_madoka.zip](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/download/v3.16.3b1/daikin_madoka.zip).
+Move the old `/config/custom_components/daikin_madoka` folder **outside**
+`custom_components`, then extract the ZIP into a fresh folder at the same path.
+Check that `/config/custom_components/daikin_madoka/manifest.json` contains
+`3.16.3b1`. Restart Home Assistant. To roll back, select persistent mode, restore
+the saved folder and restart, or restore your full backup. A store update of
+the original can overwrite a manual installation.
+
+**Fresh installation** with no other package managing this domain
+
+- [Marketplace](https://www.home-assistant.io/integrations/marketplace/#custom-repositories)
+  (Core 2026.11+): Settings → Marketplace → Add from link. Connect GitHub
+  if asked. Enter `https://github.com/OMendozaG/daikin_madoka_ondemand`,
+  select Add and open the repository. Use ⋮ → Install another version →
+  `v3.16.3b1`. If the preview is not offered, use the ZIP above.
+- [HACS](https://www.hacs.xyz/docs/faq/custom_repositories/) on earlier systems:
+  HACS → ⋮ → Custom repositories. Paste the same URL, choose Integration
+  and add it. Open the fork, enable beta versions if needed, select
+  `v3.16.3b1` and download. Restart HA and follow [Setup](#setup).
+- This is a custom repository, outside the general catalog. The domain
+  `daikin_madoka` deliberately stays unchanged. Two repositories cannot
+  own it in [Marketplace](https://contributors.home-assistant.io/marketplace/).
+  A separate domain would require a new entry, registry migration, changes to
+  discovery and the card, and protection from simultaneous access. Bluetooth
+  bonds belong to the adapter or proxy. A new domain would not transfer them.
+
+## Choose the connection mode
+
+Open **Settings → Devices & services → Daikin Madoka → Configure**.
+The choice applies to every device in the entry, including legacy entries.
+Saving a mode change reloads the entry. No YAML or new pairing is required
+when the current path still has a valid bond.
+
+| Mode | Poll interval | Behavior |
+| --- | --- | --- |
+| Persistent connection (default) | 10–600 s | Upstream connection, availability, recovery and post-write refresh behavior. |
+| On-demand connection | 60–600 s | Connect at setup, on each poll and immediately for commands. Disconnect after each transaction. Start with 300 s to give the phone time. |
+
+A 300 s interval still lets an automation send `climate.set_temperature` now.
+Mode, power and both setpoints in a single action share one session. A fresh
+read supplies the current mode, differential and limits before the setpoint
+write. Use one combined action where possible. Separate actions queue for up
+to 30 s, then expire. There is no idle timer. A device may take a few seconds
+to advertise again after disconnecting. A command has a 120 s budget after
+acquiring the lock, plus bounded cleanup. No failed command is replayed.
+A verified command refreshes HA and restarts its polling timer.
+
+## On-demand diagnostics and error handling
+
+The existing **Connection status** sensor remains readable when the link is down.
+Use the translated labels in the UI or these raw states in automations.
+
+| State | Meaning |
+| --- | --- |
+| `idle` | Deliberately disconnected, ready for work. |
+| `connecting` / `connected` | Opening a session / active exchange. |
+| `busy_or_unreachable` | No usable route, no advertising or a timeout. HA cannot tell whether the phone is responsible. |
+| `connection_error` | Communication, readback or cleanup failed. Check `last_error`. |
+| `authentication_error` | Pairing was refused, stalled or suspended. Check Repairs and the existing bond before using Reconnect. |
+
+Attributes include `connection_mode`, `last_poll` (pending/success/failed),
+`last_successful_poll` (UTC), `consecutive_failed_polls`, `data_stale`
+and `last_error`. A successful command can confirm current data even while
+the last scheduled poll is recorded as failed. The **Data may be stale**
+problem binary sensor and the climate entity's `data_stale` attribute need
+no custom card. Check them before using cached values to drive automation.
+For an external Xiaomi thermometer also check the source sensor's availability,
+use hysteresis and only send a changed target.
+
+The last complete snapshot stays available through failed polls. The first
+failure and every tenth failure produce a warning. A successful poll clears
+the streak. The normal connection budget, pairing quarantine and 15-minute
+backoff still apply. Two consecutive failed command connections also pause
+new command attempts for one minute. Closing the phone app allows a later
+poll to recover. Avoid repeatedly pressing Reconnect, which explicitly
+permits pairing. A rejection can require user intervention.
+
+A failed write or mismatched readback raises a Home Assistant action error
+and retains the previous snapshot. The physical change may already have
+happened. Check the controller or wait for a successful read. The filter
+reset timer is write-only, so only its indicator can be checked. Optional
+energy and thermistor probes follow their existing independent schedules.
+A missing previously observed regular feature invalidates the snapshot.
+A slow unit may report the previous value during immediate verification.
+
+Confirmed HVAC values live in memory. A reload or restart starts unavailable
+until the first valid read. Restoring displayed numbers alone would omit raw
+registers, limits and capability flags needed for safe writes. Upstream
+runtime counter restoration and persistent pairing protections are unchanged.
+
+## Manual acceptance checks
+
+1. Record entity IDs and readings with the existing adapter and the phone
+   disconnected. Confirm persistent mode still polls, accepts actions and
+   keeps the link. Switch to on-demand at 300 s.
+2. Watch one initial read and one scheduled poll finish in `idle`. Connect
+   Madoka Assistant during the gap. Hold the connection over the next poll,
+   change a setpoint on the phone and check stale status, retained readings,
+   warning and failure count. Try one HA command while occupied. Check that
+   an error does not turn into a delayed write. Close the app and confirm
+   automatic recovery, the physical value and the new timestamp.
+3. Exercise power, mode, fan and single/dual targets from HA and a script.
+   Compare each result with the physical controller. Check two close actions
+   and a reload during polling. Restart with the phone connected, then
+   release it. Verify no fabricated state, duplicate entities or pairing loop.
+4. Repeat on each adapter or proxy separately. See the [detailed checklist](docs/pruebas-es.md)
+   for VirtualBox, rollback and reporting. Stop immediately on unexpected pairing prompts.
+
+On-demand uses the HA Bluetooth stack, including compatible active ESPHome
+proxies. BlueZ can expose a local paired flag. ESPHome relies on previously
+recorded authenticated sources. A legacy entry without proxy history should
+first establish a known route in persistent mode or be configured per device.
+The library calls `pair()` on connection to establish encryption. BlueZ skips
+new pairing on an existing bond. A proxy that lost a previously recorded key,
+or a backend that cannot identify the actual path, may still prompt. This
+fork never requests unpairing. The independent ESPHome bridge firmware below
+owns its own link and does not implement this option.
+
+## Upstream setup and hardware reference
+
+The following guide covers the inherited features and persistent behavior.
+For this preview, follow the installation instructions above.
 
 ## Will this work for me?
 
@@ -70,17 +198,7 @@ or an ESPHome Bluetooth proxy, using the
 
 ### Installation
 
-**From HACS (recommended).** This integration is in the default HACS store, so
-there is no custom repository to add. This button opens it straight in your own
-Home Assistant:
-
-[![Open the Daikin Madoka repository inside your Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=dasimon135&repository=daikin_madoka&category=integration)
-
-Download it there, then restart Home Assistant. If the button does not reach
-your instance, open HACS yourself and search for **Daikin Madoka**.
-
-**Manual:**
-Copy `custom_components/daikin_madoka/` into your HA `custom_components/` directory, then restart.
+Follow [Install the preview](#install-the-preview) above.
 
 ### Setup
 
@@ -731,38 +849,17 @@ To get a useful answer on the first exchange, include:
 
 ### Staying informed
 
-New versions are announced here first. A short note may follow in the forum
-thread, but this page is the only complete record. To hear about one:
-
-- **HACS already offers you the update**, release notes included — nothing to do;
-- subscribe to `https://github.com/dasimon135/daikin_madoka/releases.atom` in any
-  RSS reader, or inside Home Assistant through the `feedreader` integration;
-- or use **Watch → Custom → Releases** on this repository.
-
-### How replies are written
-
-Some triage replies here are drafted by an agent that reads this repository's
-README and source, then posts a single comment — an answer, a request for the
-missing information, or a diagnosis. Those comments say so on their last line.
-
-Three things that never happen:
-
-- **No reply is posted without me running it.** Nothing is triggered
-  automatically by opening an issue. I start each triage myself and read what
-  goes out.
-- **The agent never changes code.** No commits, no branches, no pull requests.
-  A proposed fix appears as a diff inside the comment and nothing more.
-- **Nothing is posted anywhere by a tool.** On
-  [community.home-assistant.io](https://community.home-assistant.io), on the
-  HACF forum and everywhere else, every reply is posted by me, in my own name,
-  after I have read it. The agent has no account there and never sends a word.
-
-If a triage reply is wrong or misses the point, say so in the thread. I read
-every issue myself and I would rather know.
+Watch [fork releases](https://github.com/OMendozaG/daikin_madoka_ondemand/releases)
+for testing builds. Report preview issues to this fork. Review the
+[upstream sync procedure](AGENTS.md) before contributing.
 
 ---
 
 ## Credits
+
+Forked from [Daikin Madoka by @dasimon135 and contributors](https://github.com/dasimon135/daikin_madoka),
+including @andreaippo. The Bluetooth protocol comes from
+[pymadoka-ng](https://pypi.org/project/pymadoka-ng/). Original MIT license retained.
 
 Based on the original work by [@mduran80](https://github.com/mduran80/daikin_madoka).  
 ESPHome madoka component adapted from [Petapton/esphome](https://github.com/Petapton/esphome).
