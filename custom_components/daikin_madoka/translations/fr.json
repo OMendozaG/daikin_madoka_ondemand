@@ -68,11 +68,20 @@
         "data": {
           "connection_mode": "Mode de connexion",
           "scan_interval": "Intervalle d'interrogation (secondes)",
-          "enable_energy_consumption": "Lire la consommation d'énergie (aujourd'hui toutes les cinq minutes, autres périodes chaque jour)",
-          "bonded_sources": "Proxys appairés avec ce thermostat"
+          "enable_energy_consumption": "Lire la consommation lors des relevés",
+          "bonded_sources": "Proxys appairés avec ce thermostat",
+          "connect_for_changes": "Se connecter pour appliquer les changements",
+          "disconnect_delay": "Déconnexion après les changements (secondes)",
+          "poll_after_changes": "Interroger après modification et relancer le délai",
+          "sync_on_open": "Synchroniser à l’ouverture du panneau Madoka"
         },
         "data_description": {
-          "bonded_sources": "Décochez un proxy qui ne détient plus la clé d'appairage de ce thermostat (BlueSight montre les clés de chaque proxy). Home Assistant ne lancera alors plus jamais d'appairage par lui tout seul, ce qui fait cesser les codes répétés sur l'écran du thermostat. Pour appairer de nouveau un proxy, appuyez sur Reconnecter devant le thermostat. Au moins un proxy doit rester coché."
+          "bonded_sources": "Décochez un proxy qui ne détient plus la clé d'appairage de ce thermostat (BlueSight montre les clés de chaque proxy). Home Assistant ne lancera alors plus jamais d'appairage par lui tout seul, ce qui fait cesser les codes répétés sur l'écran du thermostat. Pour appairer de nouveau un proxy, appuyez sur Reconnecter devant le thermostat. Au moins un proxy doit rester coché.",
+          "connect_for_changes": "À la demande uniquement. Sinon, une connexion ouverte est nécessaire.",
+          "disconnect_delay": "À la demande uniquement. Zéro libère immédiatement le Bluetooth.",
+          "poll_after_changes": "À la demande uniquement. Sinon, vérifier seulement les réglages modifiés et garder le prochain relevé.",
+          "sync_on_open": "Ouvrir la carte ou la fenêtre du thermostat déclenche une lecture, même si une connexion est nécessaire.",
+          "enable_energy_consumption": "Au moins cinq minutes entre deux lectures du jour. Les autres périodes sont lues une fois par jour."
         }
       }
     },
@@ -96,6 +105,9 @@
     },
     "command_unconfirmed": {
       "message": "Impossible de confirmer la commande sur {device} ({action}). Vérifiez l’appareil avant de réessayer."
+    },
+    "connect_disabled": {
+      "message": "Bluetooth déconnecté. Activez la connexion pour appliquer les changements ou envoyez la commande pendant la connexion."
     }
   },
   "entity": {

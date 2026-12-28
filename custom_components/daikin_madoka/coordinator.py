@@ -65,7 +65,7 @@ from .const import (
     THERMISTOR_SENSORS,
     TIMEOUT_BACKOFF_INTERVAL_S,
 )
-from .session import DemandSession
+from .session import CommandOptions, DemandSession
 from .util import device_for_address, entry_macs, lift_unbonded_steering
 
 _LOGGER = logging.getLogger(__name__)
@@ -691,10 +691,16 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
         friendly_name: str | None = None,
         energy_enabled: bool = False,
         session_factory: Callable[[], Controller] | None = None,
+        command_options: CommandOptions | None = None,
+        sync_on_open: bool = True,
     ) -> None:
         """Initialize the coordinator."""
         self.controller = controller
-        self.session = DemandSession(self, session_factory) if session_factory else None
+        self.sync_on_open = sync_on_open
+        self.session = (
+            DemandSession(self, session_factory, command_options or CommandOptions())
+            if session_factory else None
+        )
         controller.energy_consumption = None
         self.async_apply_energy_enabled(energy_enabled)
         if _thermistor_entity_enabled(hass, controller.connection.address):

@@ -95,11 +95,17 @@ MADOKA_SERVICE_UUID = "2141e110-213a-11e6-b67b-9e71128cae77"
 MIN_TEMP = 16
 MAX_TEMP = 32
 
-DEFAULT_SCAN_INTERVAL = 60
+DEFAULT_SCAN_INTERVAL = 300
 CONF_CONNECTION_MODE = "connection_mode"
 PERSISTENT = "persistent"
 ON_DEMAND = "on_demand"
 MIN_DEMAND_INTERVAL = 60
+CONF_CONNECT_FOR_CHANGES = "connect_for_changes"
+CONF_DISCONNECT_DELAY = "disconnect_delay"
+CONF_SYNC_ON_OPEN = "sync_on_open"
+CONF_POLL_AFTER_CHANGES = "poll_after_changes"
+DEFAULT_DISCONNECT_DELAY = 15
+MAX_DISCONNECT_DELAY = 120
 CONF_ENABLE_ENERGY = "enable_energy_consumption"
 # Madoka Assistant energy-consumption protocol. The counters are uint32 little
 # endian values in tenths of a kWh and are available only after this privileged

@@ -237,7 +237,7 @@ async def test_a_new_scan_interval_is_adopted_when_the_brake_lifts(
     entry.runtime_data = {MAC: coordinator}
 
     await _refresh(coordinator, UNREACHABLE_THRESHOLD)
-    hass.config_entries.async_update_entry(entry, options={CONF_SCAN_INTERVAL: 120})
+    hass.config_entries.async_update_entry(entry, options={CONF_SCAN_INTERVAL: 120, "connection_mode": "persistent"})
     await _async_update_listener(hass, entry)
     assert coordinator.update_interval == BACKOFF
 

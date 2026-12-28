@@ -68,11 +68,20 @@
         "data": {
           "connection_mode": "Connection mode",
           "scan_interval": "Poll interval (seconds)",
-          "enable_energy_consumption": "Read energy consumption (today every five minutes, other periods daily)",
-          "bonded_sources": "Proxies paired with this thermostat"
+          "enable_energy_consumption": "Read energy consumption during polls",
+          "bonded_sources": "Proxies paired with this thermostat",
+          "connect_for_changes": "Connect to apply changes",
+          "disconnect_delay": "Auto-disconnect after changes (seconds)",
+          "poll_after_changes": "Poll after changes and restart the interval",
+          "sync_on_open": "Sync when opening the Madoka panel"
         },
         "data_description": {
-          "bonded_sources": "Untick a proxy that no longer holds this thermostat's pairing key (BlueSight shows which keys each proxy holds). Home Assistant will then never pair through it on its own, which stops repeated pairing codes on the thermostat screen. To pair a proxy again, press Reconnect at the thermostat. At least one proxy must stay ticked."
+          "bonded_sources": "Untick a proxy that no longer holds this thermostat's pairing key (BlueSight shows which keys each proxy holds). Home Assistant will then never pair through it on its own, which stops repeated pairing codes on the thermostat screen. To pair a proxy again, press Reconnect at the thermostat. At least one proxy must stay ticked.",
+          "connect_for_changes": "On demand only. When off, changes require an open connection.",
+          "disconnect_delay": "On demand only. Zero releases Bluetooth immediately.",
+          "poll_after_changes": "On demand only. When off, verify only changed settings and keep the next scheduled poll.",
+          "sync_on_open": "Opening the Madoka card or climate dialog requests a refresh, even if it needs a connection.",
+          "enable_energy_consumption": "Allow at least five minutes between readings for today. Other periods are read once a day."
         }
       }
     },
@@ -96,6 +105,9 @@
     },
     "command_unconfirmed": {
       "message": "Could not confirm the action on {device} ({action}). Check the device before retrying."
+    },
+    "connect_disabled": {
+      "message": "Bluetooth is idle. Enable Connect to apply changes or send the command while connected."
     }
   },
   "entity": {

@@ -33,19 +33,25 @@ from homeassistant.helpers.update_coordinator import UpdateFailed
 from .const import (
     BRC1H_NAME_PREFIX,
     CONF_BONDED_SOURCES,
+    CONF_CONNECT_FOR_CHANGES,
     CONF_CONNECTION_MODE,
     CONF_DEVICE_TYPE,
+    CONF_DISCONNECT_DELAY,
     CONF_ENABLE_ENERGY,
     CONF_FRIENDLY_NAME,
     CONF_MAC,
     CONF_PAIRING_STATE,
+    CONF_POLL_AFTER_CHANGES,
     CONF_PREFERRED_SOURCE,
+    CONF_SYNC_ON_OPEN,
     DEFAULT_DEVICE_TYPE,
+    DEFAULT_DISCONNECT_DELAY,
     DEFAULT_SCAN_INTERVAL,
     DEVICE_TYPE_THERMOSTAT,
     DEVICE_TYPE_VENTILATION,
     DOMAIN,
     MADOKA_SERVICE_UUID,
+    MAX_DISCONNECT_DELAY,
     MIN_DEMAND_INTERVAL,
     ON_DEMAND,
     PAIRING_WINDOW_TIMEOUT,
@@ -443,15 +449,19 @@ class FlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             # recovery action that visibly does nothing for a quarter of an
             # hour (field report 2026-07-26).
             coordinator = self._async_coordinator(entry, mac)
-            guard = (
-                coordinator.session.exclusive()
+            session = (
+                coordinator.session
                 if coordinator is not None
-                and entry.options.get(CONF_CONNECTION_MODE) == ON_DEMAND
-                and coordinator.session is not None
-                else contextlib.nullcontext()
+                and entry.options.get(CONF_CONNECTION_MODE, ON_DEMAND) == ON_DEMAND
+                else None
+            )
+            guard = (
+                session.exclusive() if session is not None else contextlib.nullcontext()
             )
             try:
                 async with guard:
+                    if session is not None:
+                        await session.release()
                     if coordinator is not None:
                         coordinator.async_clear_backoff()
                     error_key, source = await self._async_validate_device(mac)
@@ -645,7 +655,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         schema: dict[Any, Any] = {
             vol.Required(
                 CONF_CONNECTION_MODE,
-                default=entry.options.get(CONF_CONNECTION_MODE, PERSISTENT),
+                default=entry.options.get(CONF_CONNECTION_MODE, ON_DEMAND),
             ): SelectSelector(
                 SelectSelectorConfig(
                     options=[PERSISTENT, ON_DEMAND],
@@ -665,6 +675,32 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     mode=NumberSelectorMode.BOX,
                 )
             ),
+            vol.Required(
+                CONF_CONNECT_FOR_CHANGES,
+                default=entry.options.get(CONF_CONNECT_FOR_CHANGES, True),
+            ): bool,
+            vol.Required(
+                CONF_DISCONNECT_DELAY,
+                default=entry.options.get(
+                    CONF_DISCONNECT_DELAY, DEFAULT_DISCONNECT_DELAY
+                ),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=0,
+                    max=MAX_DISCONNECT_DELAY,
+                    step=1,
+                    unit_of_measurement="s",
+                    mode=NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(
+                CONF_POLL_AFTER_CHANGES,
+                default=entry.options.get(CONF_POLL_AFTER_CHANGES, True),
+            ): bool,
+            vol.Required(
+                CONF_SYNC_ON_OPEN,
+                default=entry.options.get(CONF_SYNC_ON_OPEN, True),
+            ): bool,
             vol.Required(
                 CONF_ENABLE_ENERGY,
                 default=entry.options.get(CONF_ENABLE_ENERGY, False),

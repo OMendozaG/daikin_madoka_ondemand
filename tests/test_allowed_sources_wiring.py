@@ -57,7 +57,7 @@ def _controller() -> MagicMock:
 
 def _entry(hass: HomeAssistant) -> MockConfigEntry:
     entry = MockConfigEntry(
-        domain=DOMAIN, data={CONF_MAC: MAC, CONF_BONDED_SOURCES: [BONDED]}
+        domain=DOMAIN, options={"connection_mode": "persistent"}, data={CONF_MAC: MAC, CONF_BONDED_SOURCES: [BONDED]}
     )
     entry.add_to_hass(hass)
     return entry

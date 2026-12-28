@@ -64,7 +64,7 @@ def _controller() -> MagicMock:
 
 
 def _entry(hass: HomeAssistant) -> MockConfigEntry:
-    entry = MockConfigEntry(domain=DOMAIN, data={CONF_MAC: MAC}, title="Salon")
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_MAC: MAC}, title="Salon", options={"connection_mode": "persistent"})
     entry.add_to_hass(hass)
     return entry
 
@@ -175,7 +175,7 @@ async def test_degraded_entry_keeps_retrying_on_its_interval(
 
     p1, p2, p3, present, scanner = _setup_patches(controller, ["button"])
     with p1, p2, p3, present, scanner:
-        freezer.tick(timedelta(seconds=61))
+        freezer.tick(timedelta(seconds=301))
         async_fire_time_changed(hass)
         await hass.async_block_till_done()
 

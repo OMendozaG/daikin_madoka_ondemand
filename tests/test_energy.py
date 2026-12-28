@@ -395,7 +395,7 @@ def _listener_entry(hass, options: dict, enabled_at_setup: bool):
     from custom_components.daikin_madoka.const import CONF_MAC, DOMAIN
 
     entry = MockConfigEntry(
-        domain=DOMAIN, data={CONF_MAC: "D0:CF:13:0F:11:F6"}, options=options
+        domain=DOMAIN, data={CONF_MAC: "D0:CF:13:0F:11:F6"}, options={"connection_mode": "persistent", **options}
     )
     entry.add_to_hass(hass)
     coordinator = MagicMock()

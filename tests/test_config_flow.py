@@ -22,7 +22,7 @@ from custom_components.daikin_madoka.const import (
     CONF_PAIRING_STATE,
     CONF_PREFERRED_SOURCE,
     DOMAIN,
-    PERSISTENT,
+    ON_DEMAND,
 )
 
 MAC = "AA:BB:CC:DD:EE:FF"
@@ -41,8 +41,12 @@ async def test_energy_polling_option_defaults_off(hass: HomeAssistant) -> None:
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.FORM
     assert result["data_schema"]({}) == {
-        CONF_CONNECTION_MODE: PERSISTENT,
-        CONF_SCAN_INTERVAL: 60,
+        CONF_CONNECTION_MODE: ON_DEMAND,
+        CONF_SCAN_INTERVAL: 300,
+        "connect_for_changes": True,
+        "disconnect_delay": 15,
+        "poll_after_changes": True,
+        "sync_on_open": True,
         CONF_ENABLE_ENERGY: False,
     }
 

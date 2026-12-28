@@ -68,11 +68,20 @@
         "data": {
           "connection_mode": "Modo de conexión",
           "scan_interval": "Intervalo de sondeo (segundos)",
-          "enable_energy_consumption": "Leer el consumo de energía (hoy cada cinco minutos, otros períodos diariamente)",
-          "bonded_sources": "Proxies emparejados con este termostato"
+          "enable_energy_consumption": "Leer el consumo en los sondeos",
+          "bonded_sources": "Proxies emparejados con este termostato",
+          "connect_for_changes": "Conectar para aplicar cambios",
+          "disconnect_delay": "Autodesconexión después de cambios (segundos)",
+          "poll_after_changes": "Sondear tras los cambios y reiniciar el intervalo",
+          "sync_on_open": "Sincronizar al abrir el panel del Madoka"
         },
         "data_description": {
-          "bonded_sources": "Desmarque un proxy que ya no tenga la clave de emparejamiento de este termostato (BlueSight muestra las claves de cada proxy). Home Assistant ya no emparejará nunca por él por su cuenta, lo que detiene los códigos de emparejamiento repetidos en la pantalla del termostato. Para volver a emparejar un proxy, pulse Reconectar junto al termostato. Al menos un proxy debe quedar marcado."
+          "bonded_sources": "Desmarque un proxy que ya no tenga la clave de emparejamiento de este termostato (BlueSight muestra las claves de cada proxy). Home Assistant ya no emparejará nunca por él por su cuenta, lo que detiene los códigos de emparejamiento repetidos en la pantalla del termostato. Para volver a emparejar un proxy, pulse Reconectar junto al termostato. Al menos un proxy debe quedar marcado.",
+          "enable_energy_consumption": "Se dejan al menos cinco minutos entre lecturas de hoy. Los demás períodos se consultan una vez al día.",
+          "connect_for_changes": "Solo bajo demanda. Si se desactiva, los cambios requieren una conexión abierta.",
+          "disconnect_delay": "Solo bajo demanda. Con cero se libera el Bluetooth de inmediato.",
+          "poll_after_changes": "Solo bajo demanda. Si se desactiva, se verifica únicamente lo modificado y se mantiene el próximo sondeo programado.",
+          "sync_on_open": "Al abrir la tarjeta Madoka o el diálogo de climatización se solicita una lectura, aunque haya que conectar."
         }
       }
     },
@@ -96,6 +105,9 @@
     },
     "command_unconfirmed": {
       "message": "No se pudo confirmar la acción en {device} ({action}). Comprueba el mando antes de reintentar."
+    },
+    "connect_disabled": {
+      "message": "El Bluetooth está desconectado. Activa «Conectar para aplicar cambios» o envía la orden mientras haya conexión."
     }
   },
   "entity": {

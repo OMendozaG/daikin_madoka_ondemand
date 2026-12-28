@@ -22,19 +22,23 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import (
     CONF_BONDED_SOURCES,
+    CONF_CONNECT_FOR_CHANGES,
     CONF_CONNECTION_MODE,
     CONF_DEVICE_TYPE,
+    CONF_DISCONNECT_DELAY,
     CONF_ENABLE_ENERGY,
     CONF_FRIENDLY_NAME,
     CONF_MAC,
+    CONF_POLL_AFTER_CHANGES,
     CONF_PREFERRED_SOURCE,
+    CONF_SYNC_ON_OPEN,
     DEFAULT_DEVICE_TYPE,
+    DEFAULT_DISCONNECT_DELAY,
     DEFAULT_SCAN_INTERVAL,
     DEVICE_TYPE_VENTILATION,
     DOMAIN,
     MIN_DEMAND_INTERVAL,
     ON_DEMAND,
-    PERSISTENT,
     STOP_TIMEOUT,
 )
 from .coordinator import (
@@ -45,6 +49,7 @@ from .coordinator import (
     async_restore_pairing_state,
 )
 from .frontend import async_register_card
+from .session import CommandOptions
 from .util import (
     bonded_paths,
     build_candidates,
@@ -116,6 +121,17 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
+def _command_options(entry: MadokaConfigEntry) -> CommandOptions:
+    """Options that affect the lifetime and work of a command session."""
+    return CommandOptions(
+        connect=entry.options.get(CONF_CONNECT_FOR_CHANGES, True),
+        disconnect_delay=int(
+            entry.options.get(CONF_DISCONNECT_DELAY, DEFAULT_DISCONNECT_DELAY)
+        ),
+        poll=entry.options.get(CONF_POLL_AFTER_CHANGES, True),
+    )
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: MadokaConfigEntry) -> bool:
     """Set up Madoka thermostat(s) from a config entry.
 
@@ -147,7 +163,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: MadokaConfigEntry) -> bo
         single_device = False
 
     scan_interval = entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
-    demand = entry.options.get(CONF_CONNECTION_MODE, PERSISTENT) == ON_DEMAND
+    demand = entry.options.get(CONF_CONNECTION_MODE, ON_DEMAND) == ON_DEMAND
     if demand:
         scan_interval = max(MIN_DEMAND_INTERVAL, scan_interval)
     energy_enabled = entry.options.get(CONF_ENABLE_ENERGY, False)
@@ -321,6 +337,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: MadokaConfigEntry) -> bo
             factory(),
             scan_interval,
             session_factory=factory if demand else None,
+            command_options=_command_options(entry),
+            sync_on_open=entry.options.get(CONF_SYNC_ON_OPEN, True),
             friendly_name=friendly_name,
             energy_enabled=energy_enabled,
         )
@@ -386,7 +404,7 @@ async def _async_update_listener(
     update_interval here used to silently disarm an active timeout backoff.
     """
     scan_interval = entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
-    demand = entry.options.get(CONF_CONNECTION_MODE, PERSISTENT) == ON_DEMAND
+    demand = entry.options.get(CONF_CONNECTION_MODE, ON_DEMAND) == ON_DEMAND
     if demand:
         scan_interval = max(MIN_DEMAND_INTERVAL, scan_interval)
     energy_enabled = entry.options.get(CONF_ENABLE_ENERGY, False)
@@ -394,14 +412,22 @@ async def _async_update_listener(
     if any(
         coordinator.energy_enabled != energy_enabled
         or (coordinator.session is not None) != demand
+        or (
+            coordinator.session is not None
+            and coordinator.session.options != _command_options(entry)
+        )
         for coordinator in coordinators
     ):
-        # Energy and connection mode decide which entities exist at setup.
+        # Reload on session changes to drain any existing disconnect timer.
         # A reload costs a reconnect, which is acceptable for a deliberate, rare action; the
         # verdict writes that fire this listener all day never get here.
         hass.config_entries.async_schedule_reload(entry.entry_id)
         return
     for coordinator in coordinators:
+        sync = entry.options.get(CONF_SYNC_ON_OPEN, True)
+        if coordinator.sync_on_open != sync:
+            coordinator.sync_on_open = sync
+            coordinator.async_update_listeners()
         coordinator.async_apply_scan_interval(scan_interval)
 
 
