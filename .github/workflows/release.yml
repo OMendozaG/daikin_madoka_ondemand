@@ -1,8 +1,7 @@
 name: Release
 
-# Attaches daikin_madoka.zip to every published release. hacs.json sets zip_release,
-# so this archive is what HACS downloads, and GitHub counts each download:
-# that count is the only install signal a custom integration gets.
+# Keep a standalone ZIP for manual installs. Marketplace and HACS can also
+# install the component directory from a branch without a release asset.
 
 on:
   release:
@@ -31,11 +30,11 @@ jobs:
           version=$(jq -r .version custom_components/daikin_madoka/manifest.json)
           test "${TAG#v}" = "$version"
       - name: Build the archive
-        # HACS extracts it straight into custom_components/daikin_madoka/, so the
+        # Extract straight into custom_components/daikin_madoka/, so the
         # files sit at the root of the zip, not under the folder.
         working-directory: custom_components/daikin_madoka
         run: zip -r -X "$GITHUB_WORKSPACE/daikin_madoka.zip" . -x '*__pycache__*' '*.pyc'
-      - name: Verify the HACS archive layout
+      - name: Verify the archive layout
         run: |
           unzip -tq daikin_madoka.zip
           unzip -p daikin_madoka.zip manifest.json | cmp - custom_components/daikin_madoka/manifest.json

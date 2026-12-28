@@ -44,6 +44,10 @@ para probar esta versión.
   Conecta GitHub si lo pide, introduce
   `https://github.com/OMendozaG/daikin_madoka_ondemand` y añade el repositorio.
   Ábrelo y selecciona **⋮ → Instalar otra versión → v3.16.3b1**.
+  Si solo aparece `main`, esa rama instala la carpeta de la integración
+  y puede cambiar entre versiones. Para probar exactamente la beta, usa el ZIP
+  anterior. Un error 404 en `releases/download/main/daikin_madoka.zip`
+  indica que el gestor aún usa los metadatos anteriores del repositorio.
 - Con HACS anterior, abre **HACS → ⋮ → Repositorios personalizados**,
   introduce esa URL, selecciona **Integración** y añade el repositorio.
   Busca el fork, muestra las versiones preliminares y descarga la beta.

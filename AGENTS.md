@@ -48,8 +48,10 @@
 
 ## Last verified upstream review
 
-2026-12-28 01:18 UTC. Stable integration `v3.16.2` at `6da13a1`.
-All integration heads reviewed.
+2026-12-28 02:08 UTC. Stable integration `v3.16.2` at `6da13a1`.
+All integration and library heads unchanged. Keep branch installs working
+without `zip_release` in hacs.json. When only pre-releases exist, Marketplace
+can select main and would request a nonexistent release asset for that branch.
 
 | Head | Commit | Decision |
 | --- | --- | --- |

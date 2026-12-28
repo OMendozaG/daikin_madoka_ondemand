@@ -33,7 +33,10 @@ the original can overwrite a manual installation.
   (Core 2026.11+): Settings → Marketplace → Add from link. Connect GitHub
   if asked. Enter `https://github.com/OMendozaG/daikin_madoka_ondemand`,
   select Add and open the repository. Use ⋮ → Install another version →
-  `v3.16.3b1`. If the preview is not offered, use the ZIP above.
+  `v3.16.3b1`. If only `main` is available, it installs from the current
+  component directory and can change between releases. For the exact preview
+  use the ZIP above. A 404 for `releases/download/main/daikin_madoka.zip`
+  indicates old repository metadata.
 - [HACS](https://www.hacs.xyz/docs/faq/custom_repositories/) on earlier systems:
   HACS → ⋮ → Custom repositories. Paste the same URL, choose Integration
   and add it. Open the fork, enable beta versions if needed, select
