@@ -4,26 +4,29 @@
 [![Validate](https://github.com/OMendozaG/daikin_madoka_ondemand/actions/workflows/validate.yml/badge.svg)](https://github.com/OMendozaG/daikin_madoka_ondemand/actions/workflows/validate.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Hardware testing preview [v3.16.3b1](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/tag/v3.16.3b1)** · [Guía de instalación y pruebas en español](docs/pruebas-es.md)
+**Hardware testing preview [v3.16.3b2](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/tag/v3.16.3b2)** · [Guía de instalación y pruebas en español](docs/pruebas-es.md)
 
 Fork of [dasimon135/daikin_madoka](https://github.com/dasimon135/daikin_madoka).
 A BRC1H accepts one Bluetooth client. The new **On-demand connection**
 option frees the link between operations so Madoka Assistant can take a turn.
-Persistent connection stays the default. This preview needs testing with real
+On-demand is now the default. Saved choices take precedence. This preview needs testing with real
 hardware. Hardware reports in the original guide below refer to upstream.
 
 ![A Daikin BRC1H Madoka thermostat mounted on a wall](images/madoka.png)
 
 ## Install the preview
 
-**Already using Daikin Madoka?** Keep the configured integration, its device,
+**Already using this fork?** Update it from its Marketplace listing, restart
+Home Assistant and reload the dashboard in the browser.
+
+**Switching from the original Daikin Madoka?** Keep the configured integration, its device,
 entity IDs, automations and Bluetooth keys. Make a full Home Assistant backup,
 pause automatic updates for the original package and pause climate automations.
-Download [daikin_madoka.zip](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/download/v3.16.3b1/daikin_madoka.zip).
+Download [daikin_madoka.zip](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/download/v3.16.3b2/daikin_madoka.zip).
 Move the old `/config/custom_components/daikin_madoka` folder **outside**
 `custom_components`, then extract the ZIP into a fresh folder at the same path.
 Check that `/config/custom_components/daikin_madoka/manifest.json` contains
-`3.16.3b1`. Restart Home Assistant. To roll back, select persistent mode, restore
+`3.16.3b2`. Restart Home Assistant. To roll back, select persistent mode, restore
 the saved folder and restart, or restore your full backup. A store update of
 the original can overwrite a manual installation.
 
@@ -33,14 +36,14 @@ the original can overwrite a manual installation.
   (Core 2026.11+): Settings → Marketplace → Add from link. Connect GitHub
   if asked. Enter `https://github.com/OMendozaG/daikin_madoka_ondemand`,
   select Add and open the repository. Use ⋮ → Install another version →
-  `v3.16.3b1`. If only `main` is available, it installs from the current
+  `v3.16.3b2`. If only `main` is available, it installs from the current
   component directory and can change between releases. For the exact preview
   use the ZIP above. A 404 for `releases/download/main/daikin_madoka.zip`
   indicates old repository metadata.
 - [HACS](https://www.hacs.xyz/docs/faq/custom_repositories/) on earlier systems:
   HACS → ⋮ → Custom repositories. Paste the same URL, choose Integration
   and add it. Open the fork, enable beta versions if needed, select
-  `v3.16.3b1` and download. Restart HA and follow [Setup](#setup).
+  `v3.16.3b2` and download. Restart HA and follow [Setup](#setup).
 - This is a custom repository, outside the general catalog. The domain
   `daikin_madoka` deliberately stays unchanged. Two repositories cannot
   own it in [Marketplace](https://contributors.home-assistant.io/marketplace/).
@@ -57,17 +60,43 @@ when the current path still has a valid bond.
 
 | Mode | Poll interval | Behavior |
 | --- | --- | --- |
-| Persistent connection (default) | 10–600 s | Upstream connection, availability, recovery and post-write refresh behavior. |
-| On-demand connection | 60–600 s | Connect at setup, on each poll and immediately for commands. Disconnect after each transaction. Start with 300 s to give the phone time. |
+| Persistent connection | 10–600 s | Upstream connection, availability, recovery and post-write refresh behavior. |
+| On-demand connection (default) | 60–600 s, default 300 s | Setup and scheduled reads release Bluetooth when finished. Commands can share a connection. |
 
 A 300 s interval still lets an automation send `climate.set_temperature` now.
 Mode, power and both setpoints in a single action share one session. A fresh
 read supplies the current mode, differential and limits before the setpoint
 write. Use one combined action where possible. Separate actions queue for up
-to 30 s, then expire. There is no idle timer. A device may take a few seconds
+to 30 s, then expire. A device may take a few seconds
 to advertise again after disconnecting. A command has a 120 s budget after
 acquiring the lock, plus bounded cleanup. No failed command is replayed.
-A verified command refreshes HA and restarts its polling timer.
+The following options are enabled by default.
+
+- **Connect to apply changes** opens Bluetooth immediately. With it off,
+  a command can use an existing connection only. A disconnected command
+  fails immediately and is never saved for a later poll.
+- **Auto-disconnect after changes** keeps the link for 15 seconds from
+  the last verified command (0–120 s). Zero releases it immediately once
+  queued work finishes. Failures and unload bypass the delay.
+- **Poll after changes and restart the interval** uses the full post-write
+  read to verify the result, fetch any due energy and thermistor data and
+  restart the poll timer. A poll queued behind that read shares its result.
+  With this off, only changed registers are checked. The next poll stays due.
+- **Sync when opening the Madoka panel** requests a normal refresh, connecting
+  if needed. The dial triggers it on first display, a tile on opening its
+  details. The bundled frontend also listens for HA's `hass-more-info` event
+  for the selected climate entity. This requires the card resource to be
+  loaded and the event to reach the page. Direct links and third-party views
+  can bypass it. Repeated openings within 15 seconds are grouped per browser.
+  Disable this option to avoid taking the phone's slot when looking at HA.
+  The visual card editor can also disable sync for an individual card.
+
+During an on-demand mode or temperature change the climate entity immediately
+shows the requested setting. `command_pending` and HA's `assumed_state` flag
+it as provisional. You can adjust the target while connecting. A failed
+verification restores the last confirmed display and marks the data stale.
+Automations that need confirmed values should check both `command_pending`
+and `data_stale` before acting.
 
 ## On-demand diagnostics and error handling
 
@@ -84,8 +113,8 @@ Use the translated labels in the UI or these raw states in automations.
 
 Attributes include `connection_mode`, `last_poll` (pending/success/failed),
 `last_successful_poll` (UTC), `consecutive_failed_polls`, `data_stale`
-and `last_error`. A successful command can confirm current data even while
-the last scheduled poll is recorded as failed. The **Data may be stale**
+and `last_error`. A full verified command read counts as a successful poll.
+A partial check leaves polling diagnostics unchanged. The **Data may be stale**
 problem binary sensor and the climate entity's `data_stale` attribute need
 no custom card. Check them before using cached values to drive automation.
 For an external Xiaomi thermometer also check the source sensor's availability,
@@ -207,7 +236,7 @@ Follow [Install the preview](#install-the-preview) above.
 
 If a thermostat is advertising nearby (directly or via a Bluetooth proxy), Home Assistant will discover it and offer to add it — just confirm, optionally give it a name, and pick the **appliance type** (*thermostat* for a regular heat/cool unit, or *ventilation* for a VAM/HRV). Otherwise go to **Settings → Devices & Services → Add Integration → Daikin Madoka** and pick it from the dropdown (or type its MAC address).
 
-The poll interval (default 60 s) can be changed from the integration's **Configure** dialog.
+The poll interval (default 300 s) can be changed from the integration's **Configure** dialog.
 
 ### What you get in Home Assistant
 
@@ -225,8 +254,8 @@ One device per thermostat, carrying:
   integration's **Configure** dialog and tick **Read energy consumption**. The
   six sensors exist only while it is on, and changing it reloads the entry
   (the thermostat reconnects within a few minutes). Today's figure refreshes
-  every five minutes, the older totals once a day, to keep Bluetooth traffic
-  down. **Energy today** is the one to pick in the Energy dashboard; the other
+  during a full poll at least five minutes after the last reading. The older
+  totals refresh once a day. **Energy today** is the one to pick in the Energy dashboard; the other
   five are plain read-outs. Not every indoor unit keeps these counters. An
   FBA140A indoor unit with one BRC1H reports them
   ([#166](https://github.com/dasimon135/daikin_madoka/issues/166)); one
@@ -632,6 +661,7 @@ editor, or add it in YAML:
 ```yaml
 type: custom:madoka-card
 entity: climate.my_madoka
+# sync_on_open: true     # request a refresh for this Madoka on opening
 # layout: full           # full | compact | tile  (default: full)
 # compact: true          # alias for layout: compact
 # name: "Bedroom"        # override the title
@@ -772,13 +802,13 @@ bookkeeping half of this was fixed in v3.9.0; the routing policy is still open.
 
 ### State is polled, not pushed
 
-The integration reads the thermostat on a timer (default **60 s**, configurable
+The integration reads the thermostat on a timer (default **300 s**, configurable
 in the **Configure** dialog). A change made at the thermostat itself, or by
 another remote, appears in Home Assistant at the next poll — not immediately.
 Up to one poll interval of staleness is normal and is not a bug.
 
 Shortening the interval means more Bluetooth traffic and more chances to collide
-with another connection; 60 s is a deliberate default.
+with another connection.
 
 ### Some settings are locked by the unit, not by this integration
 

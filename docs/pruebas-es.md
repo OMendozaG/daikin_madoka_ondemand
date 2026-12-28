@@ -1,6 +1,6 @@
 # Prueba de Daikin Madoka On-Demand en Home Assistant OS
 
-Versión preliminar [v3.16.3b1](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/tag/v3.16.3b1).
+Versión preliminar [v3.16.3b2](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/tag/v3.16.3b2).
 La radio se ha simulado en las pruebas automáticas. Esta guía permite comprobar
 el comportamiento físico del BRC1H y volver a la versión anterior.
 
@@ -14,14 +14,14 @@ el comportamiento físico del BRC1H y volver a la versión anterior.
 2. Mantén el adaptador que ya funciona. En VirtualBox comprueba que la VM
    tiene asignado el dispositivo USB. Comprueba en Home Assistant que Bluetooth
    lo detecta. No borres la entrada de Daikin Madoka, sus entidades ni los vínculos.
-3. Descarga [daikin_madoka.zip](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/download/v3.16.3b1/daikin_madoka.zip).
+3. Descarga [daikin_madoka.zip](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/download/v3.16.3b2/daikin_madoka.zip).
    Con acceso a la carpeta de configuración, guarda la carpeta original
    `custom_components/daikin_madoka` fuera de `custom_components`. Extrae el ZIP
    en una carpeta nueva con el mismo nombre. Desde el complemento Terminal & SSH
    la ruta habitual es `/config`. El SSH del host puede mostrar otra ruta.
    Identifica la carpeta por `configuration.yaml` antes de cambiar nada.
 4. Comprueba que `/config/custom_components/daikin_madoka/manifest.json` contiene
-   `"version": "3.16.3b1"` y que `session.py` está a su lado. Evita anidar
+   `"version": "3.16.3b2"` y que `session.py` está a su lado. Evita anidar
    dos carpetas `daikin_madoka`. Reinicia Home Assistant.
 5. En **Ajustes → Dispositivos y servicios → Daikin Madoka → Configurar**
    verifica primero **Conexión permanente**. Después elige **Conexión bajo
@@ -43,7 +43,7 @@ para probar esta versión.
 - Desde Core 2026.11, abre **Ajustes → Marketplace → Añadir desde enlace**.
   Conecta GitHub si lo pide, introduce
   `https://github.com/OMendozaG/daikin_madoka_ondemand` y añade el repositorio.
-  Ábrelo y selecciona **⋮ → Instalar otra versión → v3.16.3b1**.
+  Ábrelo y selecciona **⋮ → Instalar otra versión → v3.16.3b2**.
   Si solo aparece `main`, esa rama instala la carpeta de la integración
   y puede cambiar entre versiones. Para probar exactamente la beta, usa el ZIP
   anterior. Un error 404 en `releases/download/main/daikin_madoka.zip`
@@ -56,6 +56,41 @@ para probar esta versión.
   configuración inicial de un mando nuevo puede necesitar confirmar un
   código físico. Sigue los [requisitos del proyecto](../README.md#requirements).
 
+## Opciones y pruebas de la beta 2
+
+Si el fork ya está instalado desde Marketplace, actualízalo desde su ficha,
+reinicia Home Assistant y recarga el navegador para cargar la tarjeta nueva.
+Se conservan los ajustes guardados. Sin ajustes previos se usa **Conexión bajo
+demanda** cada **300 segundos**. Verifica los valores en **Configurar**.
+
+1. Deja activo **Conectar para aplicar cambios**. Apagado, las órdenes solo
+   funcionan si hay una conexión abierta. No se guardan para un sondeo futuro.
+2. **Autodesconexión después de cambios** admite 0–120 segundos. Con 15 s,
+   cambia dos veces la consigna con 10 s de separación. Comprueba que se usa
+   una conexión y se libera 15 s después de verificar el último cambio. Cero
+   desconecta al terminar el trabajo pendiente. Un sondeo ordinario por sí
+   solo no retiene el enlace.
+3. Deja activo **Sondear tras los cambios y reiniciar el intervalo**. Al enviar
+   una orden a mitad del intervalo, la última consulta debe avanzar tras la
+   verificación y el siguiente sondeo debe llegar unos 300 s después.
+   Desactívalo y repite. Se leen solo los registros modificados y se mantiene
+   el plazo inicial. La lectura del consumo sigue siendo opcional. Se hace
+   dentro del sondeo completo cuando corresponde, con al menos cinco minutos
+   entre lecturas de hoy y una lectura diaria de los demás períodos.
+4. **Sincronizar al abrir el panel del Madoka** viene activo. Con la app cerrada
+   y Bluetooth en espera, abre el dial o el detalle de una fila. Comprueba la
+   hora del sondeo. Pasados 15 s, repite desde el diálogo estándar de clima.
+   Solo se solicita el mando elegido. El diálogo estándar depende de que el
+   navegador haya cargado el recurso de la tarjeta y emita `hass-more-info`.
+   Las vistas externas o los enlaces directos pueden omitirlo. Se agrupan
+   aperturas del mismo mando en 15 s. Desactiva la opción si quieres mirar el
+   panel sin ocupar el Bluetooth. También puedes desactivarla por tarjeta.
+5. Con el equipo apagado, selecciona calefacción y cambia la consigna mientras
+   conecta. La tarjeta debe indicar **Pendiente**. En HA comprueba
+   `command_pending` y `assumed_state`. Si falla se recupera la última lectura
+   confirmada. Las automatizaciones deben esperar a que `command_pending` y
+   `data_stale` estén desactivados antes de actuar sobre valores confirmados.
+
 ## Protocolo manual
 
 | Prueba | Qué comprobar |
@@ -63,7 +98,7 @@ para probar esta versión.
 | Referencia | Conexión permanente, mismos identificadores, lecturas y órdenes que con la versión original. |
 | Primera consulta | Al guardar bajo demanda observa el sensor de estado. Tras conectar y leer debe indicar «En espera (desconectado)». La climatización sigue disponible y el problema de datos desactualizados está apagado. |
 | Móvil | Abre Madoka Assistant y cambia una consigna. Mantén el móvil conectado durante una consulta. Comprueba que el dato anterior se conserva, aparece el aviso desde el primer fallo y aumenta el contador. No pulses Reconectar. |
-| Orden con el móvil conectado | Intenta una sola orden inocua y comprueba el error en HA si el móvil retiene el enlace. Comprueba en el mando qué ocurrió. No se debe mostrar una consigna sin confirmar ni repetir una orden fallida. |
+| Orden con el móvil conectado | Intenta una sola orden inocua y comprueba el error en HA si el móvil retiene el enlace. Comprueba en el mando qué ocurrió. Una consigna provisional debe desaparecer al fallar. La orden no debe repetirse. |
 | Recuperación | Cierra completamente la aplicación. Espera al siguiente sondeo, que puede demorarse hasta 15 minutos si se activó la protección. Comprueba la lectura física, la fecha, el contador a cero y el retorno a espera. |
 | Escrituras | Comprueba encendido, apagado, modo, ventilador, temperatura y, si está habilitado AUTO de doble consigna, ambos límites. Respeta las restricciones del equipo. Comprueba el brillo si lo usas. El reinicio de filtro solo procede tras mantenimiento real. |
 | Concurrencia | Ejecuta una acción al comenzar un sondeo y dos acciones próximas desde un script. Anota tiempos y posibles errores. Deben ejecutarse en serie o caducar. La app debe poder volver a conectar. |
@@ -101,7 +136,7 @@ Con el móvil desconectado, debe ejecutarse sin esperar 300 segundos al
 siguiente sondeo. Confirma la consigna en el mando y la vuelta a espera.
 Para una futura automatización comprueba que el termómetro Xiaomi tiene un
 valor reciente, que la entidad de climatización está disponible y que
-`data_stale` es falso. Usa histéresis y evita enviar repetidamente la misma
+tanto `data_stale` como `command_pending` son falsos. Usa histéresis y evita enviar repetidamente la misma
 consigna. Deja las automatizaciones pausadas hasta terminar el protocolo.
 
 Anota para cada prueba la versión, adaptador o proxy, duración, estado del

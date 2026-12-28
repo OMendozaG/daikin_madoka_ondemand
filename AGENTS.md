@@ -30,7 +30,7 @@
 ## Invariants and release checks
 
 - Keep the MIT license, credits, domain, MAC identifiers, legacy entries,
-  persistent default, opt-in energy and existing pairing budgets. Preserve
+  on-demand default (300 s), explicit persistent settings, opt-in energy and existing pairing budgets. Preserve
   local adapter and ESPHome proxy support. The separate ESPHome firmware
   is outside the on-demand implementation.
 - All short sessions go through `session.py`. Never publish an ACK as state,
@@ -48,7 +48,7 @@
 
 ## Last verified upstream review
 
-2026-12-28 02:08 UTC. Stable integration `v3.16.2` at `6da13a1`.
+2026-12-28 02:20 UTC. Stable integration `v3.16.2` at `6da13a1`.
 All integration and library heads unchanged. Keep branch installs working
 without `zip_release` in hacs.json. When only pre-releases exist, Marketplace
 can select main and would request a nonexistent release asset for that branch.
