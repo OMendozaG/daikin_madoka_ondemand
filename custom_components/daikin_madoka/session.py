@@ -53,6 +53,7 @@ class DemandSession:
         self._closing = False
         self._retry_after = 0.0
         self._connect_failures = 0
+        self._advertise_after = 0.0
 
     def set_link(self, state: str) -> None:
         """Expose transitions even while the coordinator refresh is pending."""
@@ -104,48 +105,66 @@ class DemandSession:
                 raise
 
     @asynccontextmanager
-    async def _operation(self) -> AsyncIterator[Controller]:
-        """Expire queued work and keep the lock until cancellation cleanup ends."""
+    async def exclusive(self) -> AsyncIterator[None]:
+        """Serialize access, including user-initiated validation during reauth."""
         task = asyncio.current_task()
         assert task is not None
         if self._closing:
             raise UpdateFailed("Entry is unloading")
         self._tasks.add(task)
-        c = self.coordinator
         try:
             async with asyncio.timeout(QUEUE_TIMEOUT):
                 await self._lock.acquire()
             try:
                 if self._closing:
                     raise UpdateFailed("Entry is unloading")
-                controller = self.factory()
-                controller.info = self.confirmed.info.copy()
-                controller.connection.resume_pairing_timeout_rounds(
-                    c._pairing.timeout_rounds
-                )
-                energy = c.controller.energy_consumption
-                controller.energy_consumption = energy
-                if energy is not None:
-                    energy.connection = controller.connection
-                if c.thermistors is not None:
-                    c.thermistors.connection = controller.connection
-                c.controller = controller
-                self.set_link("connecting")
-                try:
-                    yield controller
-                finally:
-                    cleanup = asyncio.create_task(self._stop(controller))
-                    try:
-                        await asyncio.shield(cleanup)
-                    except asyncio.CancelledError:
-                        await cleanup
-                        raise
-                    finally:
-                        c._async_persist_pairing_state()
+                yield
             finally:
                 self._lock.release()
         finally:
             self._tasks.discard(task)
+
+    @asynccontextmanager
+    async def _operation(self) -> AsyncIterator[Controller]:
+        """Expire queued work and keep the lock until cancellation cleanup ends."""
+        c = self.coordinator
+        async with self.exclusive():
+            controller = self.factory()
+            controller.info = self.confirmed.info.copy()
+            controller.connection.resume_pairing_timeout_rounds(
+                c._pairing.timeout_rounds
+            )
+            energy = c.controller.energy_consumption
+            controller.energy_consumption = energy
+            if energy is not None:
+                energy.connection = controller.connection
+            if c.thermistors is not None:
+                c.thermistors.connection = controller.connection
+            c.controller = controller
+            self.set_link("connecting")
+            try:
+                # The BRC1H stops advertising during a connection. Give a
+                # queued action the same grace as upstream Reconnect, with
+                # no radio retries and no delay when an advert is present.
+                delay = self._advertise_after - monotonic()
+                if delay > 0 and not c.advertising:
+                    await asyncio.sleep(delay)
+                yield controller
+            finally:
+                had_link = (
+                    controller.connection.connection_status
+                    is ConnectionStatus.CONNECTED
+                )
+                cleanup = asyncio.create_task(self._stop(controller))
+                try:
+                    await asyncio.shield(cleanup)
+                except asyncio.CancelledError:
+                    await cleanup
+                    raise
+                finally:
+                    if had_link:
+                        self._advertise_after = monotonic() + 3
+                    c._async_persist_pairing_state()
 
     def _failed(self, err: BaseException, stage: str) -> None:
         """Keep device data intact and separate reachability from authentication."""

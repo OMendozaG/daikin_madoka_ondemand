@@ -397,8 +397,7 @@ async def _async_update_listener(
         for coordinator in coordinators
     ):
         # Energy and connection mode decide which entities exist at setup.
-        # A reload costs
-        # a reconnect, which is acceptable for a deliberate, rare action; the
+        # A reload costs a reconnect, which is acceptable for a deliberate, rare action; the
         # verdict writes that fire this listener all day never get here.
         hass.config_entries.async_schedule_reload(entry.entry_id)
         return

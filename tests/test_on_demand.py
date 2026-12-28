@@ -7,14 +7,18 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from pymadoka import (
+    DEVICE_TYPE_VENTILATION,
     ConnectionException,
     Controller,
     FanSpeedEnum,
     FanSpeedStatus,
     OperationModeEnum,
     OperationModeStatus,
+    PairingRequiredError,
     PowerStateStatus,
     SetPointStatus,
+    VentilationModeEnum,
+    VentilationStatus,
 )
 from pymadoka.connection import ConnectionStatus
 from pymadoka.errors import DeviceUnreachableError
@@ -67,11 +71,19 @@ class Device:
         self.controllers = []
 
     def factory(self, *args, **kwargs):
-        controller = Controller(MAC, reconnect=False)
+        controller = Controller(
+            MAC,
+            reconnect=False,
+            device_type=DEVICE_TYPE_VENTILATION
+            if "ventilation" in self.state
+            else "thermostat",
+        )
         self.controllers.append(controller)
 
         async def start():
             self.events.append("start")
+            if self.failure == "auth":
+                raise PairingRequiredError(MAC, reason="rejected")
             if self.failure == "busy":
                 raise DeviceUnreachableError(MAC)
             controller.connection.connection_status = ConnectionStatus.CONNECTED
@@ -424,4 +436,50 @@ async def test_busy_commands_back_off_and_recover_with_poll(setup_device):
     device.failure = None
     await c.async_refresh()
     await climate.async_turn_on()
+    assert climate.hvac_mode == HVACMode.COOL
+
+
+async def test_authentication_refusal_suspends_radio(setup_device):
+    device, c, _ = setup_device
+    device.failure = "auth"
+    await c.async_refresh()
+    assert c.pairing_suspended
+    assert c.session.link == "authentication_error"
+    await c.async_refresh()
+    assert device.events.count("start") == 1
+    assert c.session.stale
+    device.failure = None
+    await c.async_reconnect()
+    assert not c.pairing_suspended
+    assert c.session.link == "idle"
+    assert device.events.count("start") == 2
+
+
+async def test_ventilation_preset_and_fan_readback(setup_device):
+    device, c, _ = setup_device
+    del device.state["fan_speed"]
+    device.state["ventilation"] = VentilationStatus(
+        VentilationModeEnum.AUTO, FanSpeedEnum.HIGH
+    )
+    device.state["operation_mode"] = OperationModeStatus(OperationModeEnum.VENTILATION)
+    climate = DaikinMadokaClimate(c, "ventilation")
+    await c.async_refresh()
+    await climate.async_set_preset_mode("bypass")
+    assert climate.preset_mode == "bypass"
+    await climate.async_set_fan_mode("low")
+    assert climate.fan_mode == "low"
+    assert device.events.count("start") == device.events.count("stop") == 3
+
+
+async def test_advertisement_grace_after_release(setup_device):
+    _, c, climate = setup_device
+    await c.async_refresh()
+    with (
+        patch(f"{BT}.async_address_present", side_effect=[False, True]),
+        patch(
+            "custom_components.daikin_madoka.session.asyncio.sleep", AsyncMock()
+        ) as wait,
+    ):
+        await climate.async_turn_on()
+    assert 0 < wait.await_args.args[0] <= 3
     assert climate.hvac_mode == HVACMode.COOL

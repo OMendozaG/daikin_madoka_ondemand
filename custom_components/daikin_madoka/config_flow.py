@@ -28,6 +28,7 @@ from homeassistant.helpers.selector import (
     SelectSelectorConfig,
     SelectSelectorMode,
 )
+from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from .const import (
     BRC1H_NAME_PREFIX,
@@ -442,9 +443,20 @@ class FlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             # recovery action that visibly does nothing for a quarter of an
             # hour (field report 2026-07-26).
             coordinator = self._async_coordinator(entry, mac)
-            if coordinator is not None:
-                coordinator.async_clear_backoff()
-            error_key, source = await self._async_validate_device(mac)
+            guard = (
+                coordinator.session.exclusive()
+                if coordinator is not None
+                and entry.options.get(CONF_CONNECTION_MODE) == ON_DEMAND
+                and coordinator.session is not None
+                else contextlib.nullcontext()
+            )
+            try:
+                async with guard:
+                    if coordinator is not None:
+                        coordinator.async_clear_backoff()
+                    error_key, source = await self._async_validate_device(mac)
+            except (TimeoutError, UpdateFailed):
+                error_key, source = "cannot_connect", None
             if error_key is None:
                 # The pairing just succeeded, so every verdict recorded against
                 # this device is now false: drop the quarantine, the timeout

@@ -389,23 +389,20 @@ class MadokaConnectionStatusSensor(MadokaLinkSensor):
             return "not_advertising"
         return "retrying"
 
-
     @property
     def extra_state_attributes(self) -> dict:
         """Expose freshness separately from whether the radio is currently in use."""
         c = self.coordinator
         session = c.session
-        if session is None:
-            return {"connection_mode": PERSISTENT}
+        last = session.last_poll if session else c.last_successful_poll
+        failures = session.failures if session else c.fail_count + c.skipped_polls
         return {
-            "connection_mode": ON_DEMAND,
-            "last_poll": "failed" if session.failures else (
-                "success" if session.last_poll else "pending"
-            ),
-            "last_successful_poll": session.last_poll,
-            "consecutive_failed_polls": session.failures,
-            "data_stale": session.stale,
-            "last_error": session.error,
+            "connection_mode": ON_DEMAND if session else PERSISTENT,
+            "last_poll": "failed" if failures else ("success" if last else "pending"),
+            "last_successful_poll": last,
+            "consecutive_failed_polls": failures,
+            "data_stale": session.stale if session else bool(failures or not last),
+            "last_error": session.error if session else c.last_poll_error,
         }
 
 

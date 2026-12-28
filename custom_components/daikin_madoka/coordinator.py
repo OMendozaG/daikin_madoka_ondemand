@@ -5,7 +5,7 @@ import logging
 import struct
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from time import monotonic
 from typing import Any
 
@@ -702,6 +702,8 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
         # The BLE stack overwrites controller.connection.name with the
         # advertised local name ("Daikin"), so keep the user's chosen name here.
         self._friendly_name = friendly_name
+        self.last_successful_poll: datetime | None = None
+        self.last_poll_error: str | None = None
         self._issue_active = False
         # Attempts spent reading the GATT device information; see
         # _async_backfill_device_info, the only place it is read.
@@ -814,6 +816,7 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
             # nothing above DEBUG and no counter anywhere. Bounded here: after
             # MAX_CONSECUTIVE_SKIPS the device goes unavailable honestly, because
             # we genuinely do not know anything about it.
+            self.last_poll_error = str(err)
             self._pairing.skipped_polls += 1
             _LOGGER.debug("Skipping this poll of %s: %s", self.address, err)
             if self.session is not None:
@@ -834,6 +837,7 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
             # This cycle reached the device, so whatever the outcome, we are not
             # being starved by the connect lock.
             self._pairing.skipped_polls = 0
+            self.last_poll_error = str(err)
             self._pairing.fail_count += 1
             touched_radio = not isinstance(err, _NoRadioFailure)
             if touched_radio:
@@ -899,6 +903,8 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
         # covers a poll over an already-open link, which never goes through the
         # connect path at all.
         self._pairing.last_success = monotonic()
+        self.last_successful_poll = dt_util.utcnow()
+        self.last_poll_error = None
         self._unbonded_path_verdicts = 0
         self._async_corroborate_other_streaks()
         self._clear_issues()
