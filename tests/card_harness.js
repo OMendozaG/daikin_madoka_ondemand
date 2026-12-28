@@ -51,7 +51,13 @@ global.HTMLElement = class {
   dispatchEvent() {}
 };
 global.customElements = { define: (n, c) => registry.set(n, c), get: (n) => registry.get(n) };
-global.window = { customCards: [], addEventListener() {}, removeEventListener() {} };
+const events = {};
+global.window = { customCards: [], addEventListener(name, fn) { events[name] = fn; }, removeEventListener() {} };
+global.IntersectionObserver = class {
+  constructor(fn) { this.fn = fn; }
+  observe() { this.fn([{ isIntersecting: true }]); }
+  disconnect() {}
+};
 global.document = {
   // The dialog host gets a shadow root of its own, like a real element, and a
   // registered tag name builds its class, like customElements does.
@@ -410,6 +416,35 @@ scenarios.config_form_covers_every_option = () => {
     entity_domain: entity.selector.entity.domain,
     layouts: layout(form).selector.select.options.map((o) => o.value),
   };
+};
+
+scenarios.sync_on_open = () => {
+  const hass = makeHass({attrs: {madoka_sync_on_open: true}});
+  makeCard({layout: "tile"}, hass).connectedCallback();
+  makeCard({sync_on_open: false}, hass).connectedCallback();
+  const before = hass.calls.length;
+  const card = makeCard({}, hass);
+  card.connectedCallback();
+  card.hass = hass;
+  card.disconnectedCallback();
+  card.connectedCallback();
+  const other = "climate.other";
+  const native = "climate.madoka2";
+  hass.states[other] = {attributes: {}};
+  hass.states[native] = {attributes: {madoka_sync_on_open: true}};
+  for (const entityId of [ENTITY, native, other]) {
+    events["hass-more-info"]({detail: {entityId}, composedPath: () => [{hass}]});
+  }
+  return { before, calls: hass.calls };
+};
+
+scenarios.pending_controls = () => {
+  const hass = makeHass({ state: "heat", attrs: {command_pending: true} });
+  hass.language = "es";
+  const card = makeCard({}, hass);
+  card._bump(1);
+  flushTimers(700);
+  return {title: card.shadowRoot.getElementById("title").textContent, temps: setTemps(hass)};
 };
 
 const only = process.argv[2];

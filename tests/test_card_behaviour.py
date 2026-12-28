@@ -177,6 +177,7 @@ def test_the_visual_editor_covers_every_documented_option(results: dict) -> None
     result = results["config_form_covers_every_option"]
     assert result["names"] == [
         "entity",
+        "sync_on_open",
         "name",
         "layout",
         "show_decimals",
@@ -197,3 +198,16 @@ def test_the_visual_editor_covers_every_documented_option(results: dict) -> None
     assert result["entity_required"] is True
     assert result["entity_domain"] == "climate"
     assert result["layouts"] == ["full", "compact", "tile"]
+
+
+def test_sync_on_open_is_scoped_and_coalesced(results: dict) -> None:
+    result = results["sync_on_open"]
+    assert result["before"] == 0
+    assert result["calls"] == [
+        {"domain": "homeassistant", "service": "update_entity", "data": {"entity_id": name}}
+        for name in ("climate.salon", "climate.madoka2")
+    ]
+
+
+def test_pending_controls_remain_editable(results: dict) -> None:
+    assert results["pending_controls"] == {"title": "Madoka · Pendiente", "temps": [26]}

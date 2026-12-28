@@ -1,6 +1,8 @@
 """Support for the Daikin Madoka HVAC."""
 
 import copy
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from pymadoka import (
@@ -180,6 +182,7 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
     def __init__(self, coordinator, device_type: str = DEFAULT_DEVICE_TYPE) -> None:
         """Initialize; a VAM exposes only OFF + FAN_ONLY and two fan speeds."""
         super().__init__(coordinator)
+        self._pending: dict[object, dict[str, Any]] = {}
         self._is_ventilation = device_type == DEVICE_TYPE_VENTILATION
         if self._is_ventilation:
             self._attr_hvac_modes = VENTILATION_HVAC_MODES
@@ -192,11 +195,38 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
             self._mode_to_daikin = HA_MODE_TO_DAIKIN
             self._daikin_to_mode = DAIKIN_TO_HA_MODE
 
+    @contextmanager
+    def _preview(self, values: dict[str, Any]) -> Iterator[None]:
+        """Let the UI edit the requested mode while BLE is still connecting."""
+        if self.coordinator.session is None or not self.coordinator.data:
+            yield
+            return
+        token = object()
+        self._pending[token] = values
+        self._attr_assumed_state = True
+        try:
+            self.coordinator.async_update_listeners()
+            yield
+        finally:
+            del self._pending[token]
+            self._attr_assumed_state = bool(self._pending)
+            self.coordinator.async_update_listeners()
+
+    def _requested(self, key: str) -> Any:
+        """Latest in-flight request for one field, separate from confirmed data."""
+        for values in reversed(self._pending.values()):
+            if values.get(key) is not None:
+                return values[key]
+        return None
+
     @property
-    def extra_state_attributes(self) -> dict[str, bool] | None:
-        """Expose stale data to dashboard cards and automation conditions."""
+    def extra_state_attributes(self) -> dict[str, bool]:
+        """Expose sync policy and distinguish provisional UI from confirmed data."""
         session = self.coordinator.session
-        return {"data_stale": session.stale} if session is not None else None
+        attrs = {"madoka_sync_on_open": self.coordinator.sync_on_open}
+        if session is not None:
+            attrs.update(data_stale=session.stale, command_pending=bool(self._pending))
+        return attrs
 
     @property
     def _set_point(self) -> SetPointStatus | None:
@@ -210,6 +240,9 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
         hvac_mode: a setpoint write made while off is built from it, so the
         UI has to show the register that write will move.
         """
+        requested = self._requested(ATTR_HVAC_MODE)
+        if requested in self._mode_to_daikin:
+            return self._mode_to_daikin[requested]
         status = self.controller.operation_mode.status
         return None if status is None else status.operation_mode
 
@@ -254,6 +287,8 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
             return None
         if self._set_point is None or self._range_active:
             return None
+        if (target := self._requested(ATTR_TEMPERATURE)) is not None:
+            return round(target)
         if self._device_mode == OperationModeEnum.HEAT:
             return self._set_point.heating_set_point
         return self._set_point.cooling_set_point
@@ -263,6 +298,8 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
         """Return the lower (heating) setpoint in AUTO range mode."""
         if (set_point := self._set_point) is None or not self._range_active:
             return None
+        if (target := self._requested(ATTR_TARGET_TEMP_LOW)) is not None:
+            return round(target)
         return set_point.heating_set_point
 
     @property
@@ -270,6 +307,8 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
         """Return the upper (cooling) setpoint in AUTO range mode."""
         if (set_point := self._set_point) is None or not self._range_active:
             return None
+        if (target := self._requested(ATTR_TARGET_TEMP_HIGH)) is not None:
+            return round(target)
         return set_point.cooling_set_point
 
     if not _NATIVE_TEMPERATURES:
@@ -383,12 +422,31 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
         """
         if self._is_ventilation:
             return
-        if self.coordinator.session is not None:
-            await self.coordinator.session.command(
-                "set target temperature",
-                lambda controller: self._temperature_writes(controller, kwargs),
-                read_setpoint=True,
-            )
+        session = self.coordinator.session
+        if session is not None:
+            preceding = self._requested(ATTR_HVAC_MODE)
+
+            def prepare(controller: Controller) -> list[Write]:
+                # A slider move made while turning on must never write the
+                # wrong register if the preceding change failed.
+                if preceding and ATTR_HVAC_MODE not in kwargs and (
+                    self.controller.power_state.status is None
+                    or not self.controller.power_state.status.turn_on
+                    or self._mode_to_daikin.get(preceding)
+                    != controller.operation_mode.status.operation_mode
+                    or session.stale
+                ):
+                    raise ServiceValidationError(
+                        translation_domain=DOMAIN,
+                        translation_key="status_unavailable",
+                        translation_placeholders={"device": self.coordinator.device_name},
+                    )
+                return self._temperature_writes(controller, kwargs)
+
+            with self._preview(kwargs):
+                await session.command(
+                    "set target temperature", prepare, read_setpoint=True
+                )
             return
         writes = self._temperature_writes(self.controller, kwargs)
         if len(writes) > 1:
@@ -510,7 +568,9 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
 
     @property
     def hvac_mode(self) -> HVACMode | None:
-        """Return current operation ie. heat, cool, idle."""
+        """Return the requested mode during a write, otherwise the confirmed mode."""
+        if (requested := self._requested(ATTR_HVAC_MODE)) is not None:
+            return HVACMode(requested)
         if self.controller.power_state.status is None:
             return None
         if self.controller.operation_mode.status is None:
@@ -526,6 +586,8 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
     @property
     def hvac_action(self) -> HVACAction | None:
         """Return the HVAC current action."""
+        if self._pending:
+            return None
         if self.controller.power_state.status is None:
             return None
         if self.controller.operation_mode.status is None:
@@ -568,7 +630,9 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
         mode); every other mode writes the operation mode and turns the unit
         on in the same session.
         """
-        await self._async_execute("set HVAC mode", *self._hvac_writes(hvac_mode))
+        writes = self._hvac_writes(hvac_mode)
+        with self._preview({ATTR_HVAC_MODE: hvac_mode}):
+            await self._async_execute("set HVAC mode", *writes)
 
     def _hvac_writes(self, hvac_mode: HVACMode) -> list[Write]:
         writes: list[Write] = []
@@ -676,11 +740,11 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
 
     async def async_turn_on(self) -> None:
         """Turn device on."""
-        await self._async_execute("turn on", ("power_state", PowerStateStatus(True)))
+        mode = self._daikin_to_mode.get(self._device_mode)
+        with self._preview({ATTR_HVAC_MODE: mode}):
+            await self._async_execute("turn on", ("power_state", PowerStateStatus(True)))
 
     async def async_turn_off(self) -> None:
         """Turn device off."""
-        await self._async_execute(
-            "turn off",
-            ("power_state", PowerStateStatus(False)),
-        )
+        with self._preview({ATTR_HVAC_MODE: HVACMode.OFF}):
+            await self._async_execute("turn off", ("power_state", PowerStateStatus(False)))

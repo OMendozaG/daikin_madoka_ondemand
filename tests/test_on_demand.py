@@ -2,6 +2,7 @@
 
 import asyncio
 import copy
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -25,12 +26,16 @@ from pymadoka.errors import DeviceUnreachableError
 from pymadoka.features.clean_filter import CleanFilterIndicatorStatus
 from pymadoka.features.display import DisplayStatus
 from pymadoka.features.temperatures import TemperaturesStatus
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 
 from homeassistant import config_entries
 from homeassistant.components.climate import HVACMode
 from homeassistant.const import CONF_SCAN_INTERVAL
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.setup import async_setup_component
 
 from custom_components.daikin_madoka.binary_sensor import MadokaStaleSensor
 from custom_components.daikin_madoka.button import MadokaResetFilterButton
@@ -45,6 +50,7 @@ from custom_components.daikin_madoka.const import (
 from custom_components.daikin_madoka.coordinator import MadokaCoordinator
 from custom_components.daikin_madoka.number import MadokaDisplayNumber
 from custom_components.daikin_madoka.sensor import MadokaConnectionStatusSensor
+from custom_components.daikin_madoka.session import CommandOptions
 from custom_components.daikin_madoka.util import bonded_paths
 
 MAC = "AA:BB:CC:DD:EE:FF"
@@ -82,6 +88,9 @@ class Device:
 
         async def start():
             self.events.append("start")
+            if self.failure == "connecting":
+                self.entered.set()
+                await self.release.wait()
             if self.failure == "auth":
                 raise PairingRequiredError(MAC, reason="rejected")
             if self.failure == "busy":
@@ -99,6 +108,8 @@ class Device:
 
         async def update():
             self.events.append("poll")
+            if controller.energy_consumption is not None:
+                await controller.energy_consumption.query()
             for key in self.state:
                 if self.failure == "silent" and key == "power_state":
                     continue
@@ -147,7 +158,11 @@ async def setup_device(hass):
     token = config_entries.current_entry.set(entry)
     try:
         c = MadokaCoordinator(
-            hass, device.factory(), 60, session_factory=device.factory
+            hass,
+            device.factory(),
+            60,
+            session_factory=device.factory,
+            command_options=CommandOptions(disconnect_delay=0),
         )
     finally:
         config_entries.current_entry.reset(token)
@@ -212,6 +227,7 @@ async def test_failed_action_never_publishes_ack(setup_device, failure, caplog):
     assert c.data is previous and not c.data["power_state"]["turn_on"]
     assert climate.hvac_mode == HVACMode.OFF and climate.available
     assert c.session.stale and c.session.error
+    assert c.session.failures == int(failure in ("partial", "silent"))
     assert "could not turn on" in caplog.text
     assert device.events[-1] == "stop"
     assert device.events.count("power_state") == (0 if failure == "busy" else 1)
@@ -252,13 +268,15 @@ async def test_actions_read_fresh_registers_and_share_a_session(setup_device):
     assert device.events[-2:] == ["start", "stop"]
 
 
-async def test_no_interleaving_and_no_optimistic_state(setup_device):
+async def test_pending_preview_and_coalesced_poll(setup_device):
     device, c, climate = setup_device
     await c.async_refresh()
     device.failure = "delay"
     action = asyncio.create_task(climate.async_turn_on())
     await asyncio.wait_for(device.entered.wait(), 2)
-    assert climate.hvac_mode == HVACMode.OFF
+    assert climate.hvac_mode == HVACMode.COOL
+    assert climate.assumed_state and climate.extra_state_attributes["command_pending"]
+    assert not c.data["power_state"]["turn_on"]
     poll = asyncio.create_task(c.async_refresh())
     action2 = asyncio.create_task(climate.async_turn_off())
     await asyncio.sleep(0)
@@ -269,11 +287,6 @@ async def test_no_interleaving_and_no_optimistic_state(setup_device):
         "start",
         "power_state",
         "poll",
-        "stop",
-        "start",
-        "poll",
-        "stop",
-        "start",
         "power_state",
         "poll",
         "stop",
@@ -330,7 +343,12 @@ def expected_lingering_timers():
 
 async def test_legacy_defaults_and_options_reload(hass, mock_bluetooth):
     device = Device()
-    entry = MockConfigEntry(domain=DOMAIN, data={CONF_MAC: MAC}, title="Madoka")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_MAC: MAC},
+        title="Madoka",
+        options={CONF_CONNECTION_MODE: PERSISTENT},
+    )
     entry.add_to_hass(hass)
     with (
         patch("custom_components.daikin_madoka.Controller", device.factory),
@@ -483,3 +501,203 @@ async def test_advertisement_grace_after_release(setup_device):
         await climate.async_turn_on()
     assert 0 < wait.await_args.args[0] <= 3
     assert climate.hvac_mode == HVACMode.COOL
+
+
+async def test_default_entry_and_held_link_unload(hass, mock_bluetooth):
+    assert await async_setup_component(hass, "homeassistant", {})
+    device = Device()
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_MAC: MAC}, title="Madoka")
+    entry.add_to_hass(hass)
+    with (
+        patch("custom_components.daikin_madoka.Controller", device.factory),
+        patch("custom_components.daikin_madoka.async_register_card", AsyncMock()),
+        patch(f"{BT}.async_address_present", return_value=True),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        c = entry.runtime_data[MAC]
+        assert c.update_interval == timedelta(seconds=300)
+        assert c.session.options == CommandOptions()
+        assert c.sync_on_open and not c.energy_enabled
+        assert device.events == ["start", "poll", "stop"]
+        entity = hass.states.async_entity_ids("climate")[0]
+        # Both views use the same official refresh action without pairing.
+        await hass.services.async_call(
+            "homeassistant", "update_entity", {"entity_id": entity}, blocking=True
+        )
+        assert device.events == ["start", "poll", "stop"] * 2
+        device.failure = "connecting"
+        power = asyncio.create_task(
+            hass.services.async_call(
+                "climate", "turn_on", {"entity_id": entity}, blocking=True
+            )
+        )
+        await asyncio.wait_for(device.entered.wait(), 2)
+        state = hass.states.get(entity)
+        assert state.state == "cool" and state.attributes["command_pending"]
+        assert (
+            state.attributes["assumed_state"]
+            and state.attributes["madoka_sync_on_open"]
+        )
+        device.release.set()
+        await power
+        assert not hass.states.get(entity).attributes["command_pending"]
+        assert c.session.link == "connected"
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        assert device.events[-1] == "stop" and c.session._cancel_idle is None
+
+
+async def test_idle_deadline_moves_after_each_change(setup_device, hass, freezer):
+    device, c, climate = setup_device
+    c.session.options = CommandOptions()
+    await c.async_refresh()
+    initial = c.session.last_poll
+    freezer.tick(5)
+    await climate.async_turn_on()
+    assert c.session.last_poll > initial
+    freezer.tick(10)
+    await climate.async_set_temperature(temperature=22)
+    assert c.session.link == "connected"
+    assert device.events.count("start") == 2
+    freezer.tick(6)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert device.events.count("stop") == 1
+    freezer.tick(10)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert c.session.link == "idle"
+    assert device.events.count("stop") == 2
+
+
+async def test_failed_second_write_preserves_first_confirmation(setup_device):
+    device, c, climate = setup_device
+    c.session.options = CommandOptions()
+    await c.async_refresh()
+    await climate.async_turn_on()
+    last = c.session.last_poll
+    device.failure = "write"
+    with pytest.raises(HomeAssistantError):
+        await climate.async_turn_off()
+    assert climate.hvac_mode == HVACMode.COOL
+    assert (
+        not climate.assumed_state
+        and not climate.extra_state_attributes["command_pending"]
+    )
+    assert c.session.stale and c.session.last_poll == last
+    assert c.data["power_state"]["turn_on"]
+    assert device.events.count("start") == 2
+    assert device.events[-1] == "stop" and c.session._cancel_idle is None
+
+
+@pytest.mark.parametrize("poll", [False, True])
+async def test_change_only_moves_timer_after_full_poll(
+    setup_device, hass, freezer, poll
+):
+    device, c, climate = setup_device
+    c.session.options = CommandOptions(disconnect_delay=0, poll=poll)
+    unsub = c.async_add_listener(lambda: None)
+    try:
+        await c.async_refresh()
+        first = c.session.last_poll
+        freezer.tick(35)
+        await climate.async_turn_on()
+        assert climate.hvac_mode == HVACMode.COOL
+        assert c.data["power_state"]["turn_on"]
+        assert (c.session.last_poll > first) == poll
+        assert device.events.count("poll") == 1 + int(poll)
+        freezer.tick(27)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+        assert device.events.count("start") == (2 if poll else 3)
+        if poll:
+            freezer.tick(35)
+            async_fire_time_changed(hass)
+            await hass.async_block_till_done()
+            assert device.events.count("start") == 3
+    finally:
+        unsub()
+
+
+async def test_connect_disabled_and_partial_verification(setup_device):
+    device, c, climate = setup_device
+    c.session.options = CommandOptions(connect=False, poll=False)
+    await c.async_refresh()
+    with pytest.raises(ServiceValidationError):
+        await climate.async_turn_on()
+    assert not c.session.stale and device.events.count("start") == 1
+    assert climate.hvac_mode == HVACMode.OFF
+    device.failure = "delay"
+    poll = asyncio.create_task(c.async_refresh())
+    await asyncio.wait_for(device.entered.wait(), 2)
+    action = asyncio.create_task(climate.async_turn_on())
+    await asyncio.sleep(0)
+    device.release.set()
+    await asyncio.gather(poll, action)
+    assert climate.hvac_mode == HVACMode.COOL
+    assert device.events.count("start") == 2
+    device.failure = "ignored"
+    with pytest.raises(HomeAssistantError):
+        await climate.async_turn_off()
+    assert climate.hvac_mode == HVACMode.COOL and c.session.stale
+    assert device.events[-1] == "stop"
+
+
+@pytest.mark.parametrize("failed", [False, True])
+async def test_adjust_while_connecting(setup_device, failed):
+    device, c, climate = setup_device
+    c.session.options = CommandOptions()
+    await c.async_refresh()
+    device.failure = "connecting"
+    power = asyncio.create_task(climate.async_set_hvac_mode(HVACMode.HEAT))
+    await asyncio.wait_for(device.entered.wait(), 2)
+    assert (
+        climate.hvac_mode == HVACMode.HEAT and climate.native_target_temperature == 20
+    )
+    temp = asyncio.create_task(climate.async_set_temperature(temperature=23))
+    await asyncio.sleep(0)
+    assert climate.native_target_temperature == 23 and climate.assumed_state
+    assert not c.data["power_state"]["turn_on"]
+    device.failure = "ignored" if failed else None
+    device.release.set()
+    results = await asyncio.gather(power, temp, return_exceptions=True)
+    assert not climate.assumed_state
+    if failed:
+        assert all(isinstance(exc, HomeAssistantError) for exc in results)
+        assert climate.hvac_mode == HVACMode.OFF
+        assert climate.native_target_temperature == 25
+        assert "set_point" not in device.events
+    else:
+        assert results == [None, None]
+        assert climate.hvac_mode == HVACMode.HEAT
+        assert climate.native_target_temperature == 23
+        assert device.events.count("start") == 2
+
+
+async def test_energy_due_only_during_full_reads(setup_device, freezer):
+    device, c, climate = setup_device
+    c.async_apply_energy_enabled(True)
+    energy = c.controller.energy_consumption
+    c.session.options = CommandOptions()
+    sent = []
+
+    async def reply(command, payload):
+        if len(payload) == 3:
+            return bytearray()
+        sent.append(payload[0])
+        return bytearray((11, 0, 1, 32, payload[0], 4, 123, 0, 0, 0))
+
+    energy._send_command = reply
+    with patch.object(energy, "_current_period_day", return_value=1) as day:
+        await c.async_refresh()
+        assert len(sent) == 6
+        freezer.tick(299)
+        await climate.async_turn_on()
+        assert len(sent) == 6
+        freezer.tick(1)
+        await climate.async_turn_off()
+        assert sent[6:] == [sent[0]]
+        day.return_value = 2
+        await c.async_refresh()
+        assert sent[7:] == sent[1:6]
+        assert device.events.count("start") == 2

@@ -3,7 +3,7 @@
  * Ships with the daikin_madoka integration (auto-registered, no separate install).
  * Vanilla custom element: no external dependencies, works across HA versions.
  */
-const MADOKA_CARD_VERSION = "0.10.0";
+const MADOKA_CARD_VERSION = "0.11.0";
 const SETPOINT_MODES = ["cool", "heat", "auto", "heat_cool"]; // modes where a target is meaningful
 
 const MODES = {
@@ -28,53 +28,53 @@ const MODE_ORDER = ["cool", "heat", "auto", "heat_cool", "fan_only", "dry", "off
 // (hass.localize) so they always match the user's HA language; these cover
 // only the labels HA does not provide. English is the fallback.
 const CARD_STRINGS = {
-  en: { to: "to", standby: "standby", display: "Display", fan: "Fan", fanMode: "Fan", filterOk: "OK", filterClean: "Clean", reconnect: "Reconnect", reconnecting: "Reconnecting…", reconnectFailed: "Reconnect failed — retry" },
-  fr: { to: "vers", standby: "en veille", display: "Voyant", fan: "Ventilation", fanMode: "Ventilation", filterOk: "OK", filterClean: "Nettoyer", reconnect: "Reconnecter", reconnecting: "Reconnexion…", reconnectFailed: "Échec — réessayer" },
-  es: { to: "a", standby: "en espera", display: "Pantalla", fan: "Ventilación", fanMode: "Ventilación", filterOk: "OK", filterClean: "Limpiar", reconnect: "Reconectar", reconnecting: "Reconectando…", reconnectFailed: "Fallo — reintentar" },
-  de: { to: "auf", standby: "Standby", display: "Anzeige", fan: "Lüftung", fanMode: "Lüftung", filterOk: "OK", filterClean: "Reinigen", reconnect: "Neu verbinden", reconnecting: "Verbinde…", reconnectFailed: "Fehlgeschlagen — erneut" },
-  it: { to: "a", standby: "in pausa", display: "Display", fan: "Ventola", fanMode: "Ventola", filterOk: "OK", filterClean: "Pulire", reconnect: "Riconnetti", reconnecting: "Riconnessione…", reconnectFailed: "Non riuscito — riprova" },
-  nl: { to: "naar", standby: "stand-by", display: "Display", fan: "Ventilatie", fanMode: "Ventilatie", filterOk: "OK", filterClean: "Reinigen", reconnect: "Opnieuw verbinden", reconnecting: "Verbinden…", reconnectFailed: "Mislukt — opnieuw" },
+  en: { pending: "Pending", to: "to", standby: "standby", display: "Display", fan: "Fan", fanMode: "Fan", filterOk: "OK", filterClean: "Clean", reconnect: "Reconnect", reconnecting: "Reconnecting…", reconnectFailed: "Reconnect failed — retry" },
+  fr: { pending: "En attente", to: "vers", standby: "en veille", display: "Voyant", fan: "Ventilation", fanMode: "Ventilation", filterOk: "OK", filterClean: "Nettoyer", reconnect: "Reconnecter", reconnecting: "Reconnexion…", reconnectFailed: "Échec — réessayer" },
+  es: { pending: "Pendiente", to: "a", standby: "en espera", display: "Pantalla", fan: "Ventilación", fanMode: "Ventilación", filterOk: "OK", filterClean: "Limpiar", reconnect: "Reconectar", reconnecting: "Reconectando…", reconnectFailed: "Fallo — reintentar" },
+  de: { pending: "Ausstehend", to: "auf", standby: "Standby", display: "Anzeige", fan: "Lüftung", fanMode: "Lüftung", filterOk: "OK", filterClean: "Reinigen", reconnect: "Neu verbinden", reconnecting: "Verbinde…", reconnectFailed: "Fehlgeschlagen — erneut" },
+  it: { pending: "In attesa", to: "a", standby: "in pausa", display: "Display", fan: "Ventola", fanMode: "Ventola", filterOk: "OK", filterClean: "Pulire", reconnect: "Riconnetti", reconnecting: "Riconnessione…", reconnectFailed: "Non riuscito — riprova" },
+  nl: { pending: "In afwachting", to: "naar", standby: "stand-by", display: "Display", fan: "Ventilatie", fanMode: "Ventilatie", filterOk: "OK", filterClean: "Reinigen", reconnect: "Opnieuw verbinden", reconnecting: "Verbinden…", reconnectFailed: "Mislukt — opnieuw" },
 };
 // Labels of the visual editor (getConfigForm), keyed by option name; the
 // `opt_*` entries are the choices of the three dropdowns. English is the
 // fallback, as above.
 const EDITOR_STRINGS = {
-  en: { entity: "Entity", name: "Name", layout: "Layout", display: "Display", overrides: "Entity overrides",
+  en: { sync_on_open: "Sync on open", entity: "Entity", name: "Name", layout: "Layout", display: "Display", overrides: "Entity overrides",
     show_decimals: "Ambient temperature in tenths", show_graph_times: "Clock times under the graph",
     tile_tap: "Tapping the tile opens", reconnect: "Reconnect button",
     temperature_entity: "Indoor temperature", outdoor_entity: "Outdoor temperature", brightness_entity: "Display brightness",
     filter_entity: "Filter sign", rssi_entity: "Signal strength", reconnect_entity: "Reconnect button entity",
     opt_full: "Full dial", opt_compact: "Compact dial", opt_tile: "Tile row", opt_popup: "The full card",
     "opt_more-info": "The entity dialog", opt_auto: "Only while offline", opt_always: "Always", opt_never: "Never" },
-  fr: { entity: "Entité", name: "Nom", layout: "Disposition", display: "Affichage", overrides: "Entités à substituer",
+  fr: { sync_on_open: "Synchroniser à l’ouverture", entity: "Entité", name: "Nom", layout: "Disposition", display: "Affichage", overrides: "Entités à substituer",
     show_decimals: "Température ambiante au dixième", show_graph_times: "Heures sous le graphique",
     tile_tap: "Un appui sur la tuile ouvre", reconnect: "Bouton Reconnecter",
     temperature_entity: "Température intérieure", outdoor_entity: "Température extérieure", brightness_entity: "Luminosité du voyant",
     filter_entity: "Témoin de filtre", rssi_entity: "Force du signal", reconnect_entity: "Entité du bouton Reconnecter",
     opt_full: "Cadran complet", opt_compact: "Cadran compact", opt_tile: "Tuile", opt_popup: "La carte complète",
     "opt_more-info": "La fenêtre de l'entité", opt_auto: "Seulement hors ligne", opt_always: "Toujours", opt_never: "Jamais" },
-  es: { entity: "Entidad", name: "Nombre", layout: "Diseño", display: "Visualización", overrides: "Entidades a sustituir",
+  es: { sync_on_open: "Sincronizar al abrir", entity: "Entidad", name: "Nombre", layout: "Diseño", display: "Visualización", overrides: "Entidades a sustituir",
     show_decimals: "Temperatura ambiente en décimas", show_graph_times: "Horas bajo el gráfico",
     tile_tap: "Al tocar la fila se abre", reconnect: "Botón Reconectar",
     temperature_entity: "Temperatura interior", outdoor_entity: "Temperatura exterior", brightness_entity: "Brillo de la pantalla",
     filter_entity: "Aviso de filtro", rssi_entity: "Intensidad de la señal", reconnect_entity: "Entidad del botón Reconectar",
     opt_full: "Dial completo", opt_compact: "Dial compacto", opt_tile: "Fila", opt_popup: "La tarjeta completa",
     "opt_more-info": "El diálogo de la entidad", opt_auto: "Solo sin conexión", opt_always: "Siempre", opt_never: "Nunca" },
-  de: { entity: "Entität", name: "Name", layout: "Layout", display: "Anzeige", overrides: "Entitäten überschreiben",
+  de: { sync_on_open: "Beim Öffnen synchronisieren", entity: "Entität", name: "Name", layout: "Layout", display: "Anzeige", overrides: "Entitäten überschreiben",
     show_decimals: "Raumtemperatur in Zehnteln", show_graph_times: "Uhrzeiten unter dem Diagramm",
     tile_tap: "Tippen auf die Kachel öffnet", reconnect: "Schaltfläche Neu verbinden",
     temperature_entity: "Innentemperatur", outdoor_entity: "Außentemperatur", brightness_entity: "Helligkeit der Anzeige",
     filter_entity: "Filteranzeige", rssi_entity: "Signalstärke", reconnect_entity: "Entität der Schaltfläche Neu verbinden",
     opt_full: "Volles Zifferblatt", opt_compact: "Kompaktes Zifferblatt", opt_tile: "Kachel", opt_popup: "Die volle Karte",
     "opt_more-info": "Den Entitätsdialog", opt_auto: "Nur offline", opt_always: "Immer", opt_never: "Nie" },
-  it: { entity: "Entità", name: "Nome", layout: "Disposizione", display: "Visualizzazione", overrides: "Entità da sostituire",
+  it: { sync_on_open: "Sincronizza all’apertura", entity: "Entità", name: "Nome", layout: "Disposizione", display: "Visualizzazione", overrides: "Entità da sostituire",
     show_decimals: "Temperatura ambiente in decimi", show_graph_times: "Orari sotto il grafico",
     tile_tap: "Toccando la riga si apre", reconnect: "Pulsante Riconnetti",
     temperature_entity: "Temperatura interna", outdoor_entity: "Temperatura esterna", brightness_entity: "Luminosità del display",
     filter_entity: "Spia del filtro", rssi_entity: "Intensità del segnale", reconnect_entity: "Entità del pulsante Riconnetti",
     opt_full: "Quadrante completo", opt_compact: "Quadrante compatto", opt_tile: "Riga", opt_popup: "La scheda completa",
     "opt_more-info": "La finestra dell'entità", opt_auto: "Solo se offline", opt_always: "Sempre", opt_never: "Mai" },
-  nl: { entity: "Entiteit", name: "Naam", layout: "Indeling", display: "Weergave", overrides: "Entiteiten overschrijven",
+  nl: { sync_on_open: "Synchroniseren bij openen", entity: "Entiteit", name: "Naam", layout: "Indeling", display: "Weergave", overrides: "Entiteiten overschrijven",
     show_decimals: "Kamertemperatuur in tienden", show_graph_times: "Kloktijden onder de grafiek",
     tile_tap: "Tikken op de tegel opent", reconnect: "Knop Opnieuw verbinden",
     temperature_entity: "Binnentemperatuur", outdoor_entity: "Buitentemperatuur", brightness_entity: "Helderheid van het display",
@@ -134,6 +134,34 @@ const SIBLING_KEYS = {
 };
 // Native HA / Material Design icons — crisp and familiar.
 const mdi = (name, cls) => `<ha-icon icon="${name}"${cls ? ` class="${cls}"` : ""}></ha-icon>`;
+
+// Shared by the dial, popup and HA more-info. A dashboard can mount two
+// views of one device at once. Never open a pairing window for a refresh.
+const lastSync = new Map();
+function syncOnOpen(hass, entity) {
+  const attrs = hass?.states?.[entity]?.attributes;
+  if (attrs?.madoka_sync_on_open !== true || attrs.command_pending) return;
+  const now = Date.now();
+  if (now - (lastSync.get(entity) || 0) < 15000) return;
+  lastSync.set(entity, now);
+  Promise.resolve(hass.callService("homeassistant", "update_entity", { entity_id: entity }))
+    .catch(() => lastSync.delete(entity));
+}
+
+function syncMoreInfo(event) {
+  const entity = event.detail?.entityId;
+  if (!entity?.startsWith("climate.")) return;
+  // Passive observation only. The HA view or card on the event path supplies
+  // its public hass object. Some navigation routes don't emit this event.
+  for (const node of event.composedPath()) {
+    if (node instanceof MadokaCard && node._config.sync_on_open === false) return;
+    const hass = node instanceof MadokaCard ? node._hass : node.hass;
+    if (hass?.states?.[entity] && hass.callService) {
+      syncOnOpen(hass, entity);
+      return;
+    }
+  }
+}
 
 class MadokaCard extends HTMLElement {
   constructor() {
@@ -201,6 +229,7 @@ class MadokaCard extends HTMLElement {
     return {
       schema: [
         { ...entity("entity", "climate"), required: true },
+        { name: "sync_on_open", default: true, selector: { boolean: {} } },
         { name: "name", selector: { text: {} } },
         choice("layout", ["full", "compact", "tile"]),
         { name: "display", type: "expandable", flatten: true, schema: [
@@ -262,8 +291,27 @@ class MadokaCard extends HTMLElement {
     return "Unavailable";
   }
 
+  connectedCallback() {
+    // The full-size popup is another dial. A row of tiles, by contrast,
+    // should not connect the whole house when the dashboard loads.
+    this._observer = new IntersectionObserver(([entry]) => {
+      this._visible = entry.isIntersecting;
+      this._syncVisible();
+    });
+    this._observer.observe(this);
+  }
+
+  _syncVisible() {
+    if (!this._visible || !this._config || this._layout() === "tile" ||
+        this._config.sync_on_open === false || this._opened === this._config.entity ||
+        !this._hass?.states[this._config.entity]) return;
+    this._opened = this._config.entity;
+    syncOnOpen(this._hass, this._opened);
+  }
+
   set hass(hass) {
     this._hass = hass;
+    this._syncVisible();
     if (this._dialogCard) this._dialogCard.hass = hass;
     if (!this._built) this._build();
     // HA hands every card a new hass on ANY state change in the house. State
@@ -440,7 +488,8 @@ class MadokaCard extends HTMLElement {
     root.getElementById("dial").classList.toggle("off", !on);
 
     // title
-    root.getElementById("title").textContent = this._config.name || a.friendly_name || "Madoka";
+    root.getElementById("title").textContent = (this._config.name || a.friendly_name || "Madoka")
+      + (a.command_pending ? " · " + this._t("pending") : "");
 
     // center: mode + ambient + target
     // An hvac state this card does not know falls through to its raw string.
@@ -885,6 +934,9 @@ class MadokaCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._observer?.disconnect();
+    this._visible = false;
+    this._opened = null;
     if (this._reconTimer) { clearTimeout(this._reconTimer); this._reconTimer = null; }
     // A press still waiting for its send (the popup closed with Escape right
     // after it) is sent now rather than dropped.
@@ -1025,7 +1077,7 @@ class MadokaCard extends HTMLElement {
     } else {
       sub = `${cur}° · ${this._modeLabel(hvac)}`;
     }
-    root.getElementById("tsub").textContent = sub;
+    root.getElementById("tsub").textContent = sub + (a.command_pending ? " · " + this._t("pending") : "");
 
     const disabled = !on || !meaningful;
     root.getElementById("tminus").disabled = disabled;
@@ -1218,6 +1270,7 @@ class MadokaCard extends HTMLElement {
 
 if (!customElements.get("madoka-card")) {
   customElements.define("madoka-card", MadokaCard);
+  window.addEventListener("hass-more-info", syncMoreInfo, { capture: true, passive: true });
   window.customCards = window.customCards || [];
   window.customCards.push({
     type: "madoka-card",
