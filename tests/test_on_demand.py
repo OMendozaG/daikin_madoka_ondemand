@@ -35,7 +35,9 @@ from homeassistant import config_entries
 from homeassistant.components.climate import HVACMode
 from homeassistant.const import CONF_SCAN_INTERVAL
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 
 from custom_components.daikin_madoka.binary_sensor import MadokaStaleSensor
 from custom_components.daikin_madoka.button import MadokaResetFilterButton
@@ -49,7 +51,10 @@ from custom_components.daikin_madoka.const import (
 )
 from custom_components.daikin_madoka.coordinator import MadokaCoordinator
 from custom_components.daikin_madoka.number import MadokaDisplayNumber
-from custom_components.daikin_madoka.sensor import MadokaConnectionStatusSensor
+from custom_components.daikin_madoka.sensor import (
+    MadokaConnectionStatusSensor,
+    MadokaManualChangeSensor,
+)
 from custom_components.daikin_madoka.session import CommandOptions
 from custom_components.daikin_madoka.util import bonded_paths
 
@@ -171,6 +176,137 @@ async def setup_device(hass):
         yield device, c, DaikinMadokaClimate(c)
         await c.async_stop_polling()
         c.async_shutdown_extras()
+
+
+@pytest.mark.parametrize(
+    ("key", "changed"),
+    [
+        ("power_state", PowerStateStatus(True)),
+        ("operation_mode", OperationModeStatus(OperationModeEnum.HEAT)),
+        ("set_point", SetPointStatus(26, 20)),
+        ("set_point", SetPointStatus(25, 19)),
+        ("fan_speed", FanSpeedStatus(FanSpeedEnum.HIGH, FanSpeedEnum.LOW)),
+        ("fan_speed", FanSpeedStatus(FanSpeedEnum.LOW, FanSpeedEnum.HIGH)),
+    ],
+)
+async def test_manual_changes_use_each_new_baseline(setup_device, freezer, key, changed):
+    device, c, climate = setup_device
+    sensor = MadokaManualChangeSensor(c)
+    await c.async_refresh()
+    assert sensor.native_value is None
+    original = device.state[key]
+    device.state[key] = changed
+    device.failure = "partial"
+    await c.async_refresh()
+    assert sensor.native_value is None
+    device.failure = None
+    freezer.tick(15)
+    await c.async_refresh()
+    first = dt_util.utcnow()
+    assert sensor.native_value == first == c.session.last_poll
+    assert climate.extra_state_attributes["last_manual_change"] == first
+
+    freezer.tick(30)
+    device.state["temperatures"] = TemperaturesStatus(24, 17)
+    device.state["display"] = DisplayStatus(2, 2, 3)
+    device.state["set_point"].cooling_upperlimit = 31
+    await c.async_refresh()
+    assert sensor.native_value == first
+    device.state[key] = original
+    await c.async_refresh()
+    assert first < sensor.native_value == dt_util.utcnow()
+
+
+@pytest.mark.parametrize("poll", [True, False])
+async def test_verified_changes_replace_manual_baseline(setup_device, freezer, poll):
+    device, c, climate = setup_device
+    c.session.options = CommandOptions(disconnect_delay=0, poll=poll)
+    await c.async_refresh()
+    device.state["power_state"] = PowerStateStatus(True)
+    await c.async_refresh()
+    manual = c.last_manual_change
+    assert manual is not None
+    freezer.tick(10)
+    await climate.async_set_temperature(temperature=22, hvac_mode=HVACMode.HEAT)
+    await climate.async_set_fan_mode("low")
+    await climate.async_turn_off()
+    await c.async_refresh()
+    assert c.last_manual_change == manual
+    assert climate.native_target_temperature == 22
+    assert climate.fan_mode == "low"
+    assert climate.hvac_mode == HVACMode.OFF
+    device.state["power_state"] = PowerStateStatus(True)
+    await c.async_refresh()
+    assert c.last_manual_change == dt_util.utcnow() > manual
+
+
+@pytest.mark.parametrize("mode", [ON_DEMAND, PERSISTENT])
+async def test_manual_sensor_restores_after_reload(hass, mock_bluetooth, mode):
+    device = Device()
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_MAC: MAC},
+        options={CONF_CONNECTION_MODE: mode},
+    )
+    entry.add_to_hass(hass)
+    with (
+        patch("custom_components.daikin_madoka.Controller", device.factory),
+        patch("custom_components.daikin_madoka.async_register_card", AsyncMock()),
+        patch(f"{BT}.async_address_present", return_value=True),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        c = entry.runtime_data[MAC]
+        sensor = er.async_get(hass).async_get_entity_id(
+            "sensor", DOMAIN, f"{MAC}_last_manual_change"
+        )
+        entity = hass.states.async_entity_ids("climate")[0]
+        assert hass.states.get(sensor).state == "unknown"
+        await DaikinMadokaClimate(c).async_turn_on()
+        await c.async_refresh()
+        assert c.last_manual_change is None
+        device.state["power_state"] = PowerStateStatus(False)
+        await c.async_refresh()
+        detected = c.last_manual_change
+        assert detected is not None
+        # HA timestamp sensors render UTC values with second precision.
+        rendered = detected.isoformat(timespec="seconds")
+        assert hass.states.get(sensor).state == rendered
+        assert hass.states.get(entity).attributes["last_manual_change"] == detected
+        device.state["power_state"] = PowerStateStatus(True)
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert entry.runtime_data[MAC].last_manual_change == detected
+        assert hass.states.get(entity).attributes["last_manual_change"] == detected
+        assert hass.states.get(sensor).state == rendered
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_post_write_read_includes_device_adjustments(setup_device):
+    """The device can adjust a second setting when a mode is applied."""
+    device, c, climate = setup_device
+    await c.async_refresh()
+    device.state["fan_speed"] = FanSpeedStatus(FanSpeedEnum.HIGH, FanSpeedEnum.LOW)
+    await climate.async_set_hvac_mode(HVACMode.HEAT)
+    assert climate.fan_mode == "low"
+    await c.async_refresh()
+    assert c.last_manual_change is None
+    device.state["fan_speed"] = FanSpeedStatus(FanSpeedEnum.HIGH, FanSpeedEnum.HIGH)
+    await c.async_refresh()
+    assert c.last_manual_change == c.session.last_poll
+
+
+async def test_rejected_command_does_not_hide_later_manual_change(setup_device):
+    device, c, climate = setup_device
+    await c.async_refresh()
+    device.failure = "ignored"
+    with pytest.raises(HomeAssistantError):
+        await climate.async_set_hvac_mode(HVACMode.HEAT)
+    assert c.last_manual_change is None
+    device.failure = None
+    device.state["power_state"] = PowerStateStatus(True)
+    await c.async_refresh()
+    assert c.last_manual_change == c.session.last_poll
 
 
 async def test_first_poll_and_recovery(setup_device, caplog):
@@ -316,6 +452,7 @@ async def test_cancellation_and_unload(setup_device, unload):
         device.failure = None
         await c.async_refresh()
         assert climate.hvac_mode == HVACMode.COOL
+        assert c.last_manual_change is None
 
 
 async def test_bonded_routes_only(hass):
@@ -487,6 +624,10 @@ async def test_ventilation_preset_and_fan_readback(setup_device):
     await climate.async_set_fan_mode("low")
     assert climate.fan_mode == "low"
     assert device.events.count("start") == device.events.count("stop") == 3
+    assert c.last_manual_change is None
+    device.state["ventilation"].fan_speed = FanSpeedEnum.HIGH
+    await c.async_refresh()
+    assert c.last_manual_change == c.session.last_poll
 
 
 async def test_advertisement_grace_after_release(setup_device):

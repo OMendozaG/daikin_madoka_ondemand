@@ -125,6 +125,9 @@
       }
     },
     "sensor": {
+      "last_manual_change": {
+        "name": "Manejado manualmente"
+      },
       "indoor_temperature": {
         "name": "Temperatura interior"
       },

@@ -43,7 +43,14 @@ class MadokaEntity(CoordinatorEntity[MadokaCoordinator]):
             return
         try:
             for key, status in writes:
-                await getattr(self.controller, key).update(status)
+                feature = getattr(self.controller, key)
+                previous = feature.status
+                await feature.update(status)
+                # pymadoka stores the requested object on ACK. Keep displaying
+                # the last read until the boost gets the device's actual value.
+                if feature.status is status:
+                    feature.status = previous
+                self.coordinator.note_write(key, status)
         except (ConnectionAbortedError, ConnectionException, TimeoutError) as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -53,10 +60,6 @@ class MadokaEntity(CoordinatorEntity[MadokaCoordinator]):
                     "device": self.coordinator.device_name,
                 },
             ) from err
-        # pymadoka stores the written status once the unit acknowledges it, so
-        # show it now: the boost's re-poll is a full BLE round of every
-        # feature and used to hold the card on the old state for seconds.
-        self.coordinator.async_update_listeners()
         # Refresh now and again shortly after, so the UI reflects the device
         # applying the command without waiting a full poll interval.
         await self.coordinator.async_boost()

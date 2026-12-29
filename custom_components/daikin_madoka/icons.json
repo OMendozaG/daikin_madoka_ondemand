@@ -1,6 +1,9 @@
 {
   "entity": {
     "sensor": {
+      "last_manual_change": {
+        "default": "mdi:gesture-tap"
+      },
       "indoor_temperature": {
         "default": "mdi:home-thermometer"
       },

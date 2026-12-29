@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.16.3b3 — On-demand preview (2026-12-29)
+
+- Add a per-device **Manually operated** timestamp sensor and a climate
+  `last_manual_change` attribute for external changes to power, mode,
+  setpoints and fan speed. Both connection modes use confirmed settings.
+- In persistent mode, keep the last reading visible while waiting for the
+  post-write refresh.
+
 ## 3.16.3b1 — On-demand preview (2026-12-28)
 
 - Add persistent (default) and on-demand connection modes to the options flow.

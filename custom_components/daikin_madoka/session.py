@@ -288,10 +288,15 @@ class DemandSession:
         self.confirmed = snapshot
         self._connect_failures = 0
         self._retry_after = 0.0
+        now = dt_util.utcnow()
+        fresh = snapshot.status
+        if keys is not None:
+            fresh = {key: fresh[key] for key in keys}
+        self.coordinator.observe_settings(fresh, now)
         if keys is None:
             self.stale = False
             self.error = None
-            self.last_poll = dt_util.utcnow()
+            self.last_poll = now
             self.failures = 0
             self._revision += 1
 
@@ -396,6 +401,7 @@ class DemandSession:
                         stage = "write"
                         for key, status in writes:
                             await getattr(controller, key).update(status)
+                            c.note_write(key, status)
                         stage = "verification"
                         if (
                             controller.connection.connection_status
@@ -414,8 +420,16 @@ class DemandSession:
                                 data, keys = await self._read_changes(
                                     controller, writes
                                 )
-                        for key, status in writes:
-                            _verify(controller, key, status)
+                        try:
+                            for key, status in writes:
+                                _verify(controller, key, status)
+                        except UpdateFailed:
+                            # A combined command can be applied only in part.
+                            for key, _ in writes:
+                                c.discard_mismatched_write(
+                                    key, getattr(controller, key).status
+                                )
+                            raise
                         stage = "disconnect"
                 self._commit(controller, keys=keys)
                 if keys is None:

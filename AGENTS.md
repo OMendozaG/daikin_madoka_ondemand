@@ -48,19 +48,26 @@
 
 ## Last verified upstream review
 
-2026-12-28 02:20 UTC. Stable integration `v3.16.2` at `6da13a1`.
-All integration and library heads unchanged. Keep branch installs working
+2026-12-29 02:17 UTC. Stable integration `v3.16.2` at `6da13a1`
+(GitHub releases API, gh unavailable). Main advanced and #199 is new.
+Upstream main and #199 passed CI and Validate. Fork main `84f13bc`
+passed CI, Hassfest and HACS. No backports for this feature.
+Keep branch installs working
 without `zip_release` in hacs.json. When only pre-releases exist, Marketplace
 can select main and would request a nonexistent release asset for that branch.
 
 | Head | Commit | Decision |
 | --- | --- | --- |
-| main | 2a65fc5 | Included stable plus merged #194–197. Read-only CI, proxy setup ordering, bounded reads/stop, energy backoff and ESPHome compile matrix. |
+| main | 74959d4 | #198 updates Marketplace wording. Fork already documents Marketplace. #193 is separate firmware work. |
 | debug/esphome-getfunction-probe | 031dbe4 | Diagnostic GET probes for #175, extra firmware traffic. Excluded. |
 | debug/esphome-setpoint-args | 31b588f | Verbose firmware reply logging for #175. Excluded. |
+| fix/climate-deprecated-constants | 9a3be7b | #199 defines three climate service argument keys locally. Revisit after review for HA 2027.1 compatibility. |
 | fix/contended-proxy-reroute | 327f292 | Handles multiple controllers losing a shared proxy, also touches private routing counters and disconnect callbacks. Revisit after upstream review. Timeout accounting is already present on main. |
 
 pymadoka-ng 0.7.1 is the latest published dependency. Library main
 `15af839` already contains fix/connection-teardown (`0d07ac8`),
 fix/stale-partial-response (`9910521`) and fix/cli-and-ci-hygiene
-(`dfb4423`). Monitor the next PyPI release. No second fork.
+(`dfb4423`). Library heads unchanged, CI green. The installed 0.7.1
+wheel still cancels background disconnects during cleanup and distinguishes
+unreachable devices from pairing failure reasons. Keep the read-only drain
+and pairing guards pending a tested release with 1012ce9. No second fork.

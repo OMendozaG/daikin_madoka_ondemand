@@ -220,10 +220,13 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
         return None
 
     @property
-    def extra_state_attributes(self) -> dict[str, bool]:
+    def extra_state_attributes(self) -> dict[str, Any]:
         """Expose sync policy and distinguish provisional UI from confirmed data."""
         session = self.coordinator.session
-        attrs = {"madoka_sync_on_open": self.coordinator.sync_on_open}
+        attrs = {
+            "madoka_sync_on_open": self.coordinator.sync_on_open,
+            "last_manual_change": self.coordinator.last_manual_change,
+        }
         if session is not None:
             attrs.update(data_stale=session.stale, command_pending=bool(self._pending))
         return attrs

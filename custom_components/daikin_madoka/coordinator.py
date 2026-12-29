@@ -70,6 +70,16 @@ from .util import device_for_address, entry_macs, lift_unbonded_steering
 
 _LOGGER = logging.getLogger(__name__)
 
+# Track the underlying settings even when HA displays OFF or an AUTO range.
+# Omit measurements, limits, capability flags and other changing telemetry.
+_CONTROL_FIELDS = {
+    "power_state": ("turn_on",),
+    "operation_mode": ("operation_mode",),
+    "set_point": ("cooling_set_point", "heating_set_point"),
+    "fan_speed": ("cooling_fan_speed", "heating_fan_speed"),
+    "ventilation": ("fan_speed",),
+}
+
 # Consecutive failed polls before we raise a user-facing repair issue — and,
 # since the cadence brake became verdict-independent, before we stop polling a
 # hopeless device at full speed.
@@ -709,6 +719,9 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
         # advertised local name ("Daikin"), so keep the user's chosen name here.
         self._friendly_name = friendly_name
         self.last_successful_poll: datetime | None = None
+        self.last_manual_change: datetime | None = None
+        self._confirmed_settings: dict[str, Any] = {}
+        self._pending_settings: dict[str, Any] = {}
         self.last_poll_error: str | None = None
         self._issue_active = False
         # Attempts spent reading the GATT device information; see
@@ -774,6 +787,43 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
         # unload closes it outright (async_shutdown_extras), and as_stored()
         # never persists one. A new coordinator never inherits an open window
         # without a timer on it.
+
+    def note_write(self, key: str, requested: FeatureStatus) -> None:
+        """Remember a possible local change until the next fresh read.
+
+        A write can reach the thermostat even if verification subsequently
+        fails. Never use the requested value as the confirmed baseline.
+        """
+        for field_name in _CONTROL_FIELDS.get(key, ()):
+            if (value := getattr(requested, field_name, None)) is not None:
+                self._pending_settings[field_name] = value
+
+    def discard_mismatched_write(self, key: str, actual: FeatureStatus | None) -> None:
+        """A rejected value must not suppress a later external change to it."""
+        for name in _CONTROL_FIELDS.get(key, ()):
+            if getattr(actual, name, None) != self._pending_settings.get(name):
+                self._pending_settings.pop(name, None)
+
+    def observe_settings(self, data: dict, detected_at: datetime) -> None:
+        """Compare fresh replies with the previous confirmed values per device."""
+        local_change = external_change = False
+        for key, fields in _CONTROL_FIELDS.items():
+            values = data.get(key, {})
+            for name in fields:
+                if (value := values.get(name)) is None:
+                    continue
+                previous = self._confirmed_settings.get(name)
+                expected = self._pending_settings.pop(name, None)
+                if previous is not None and value != previous:
+                    if value == expected:
+                        local_change = True
+                    else:
+                        external_change = True
+                self._confirmed_settings[name] = value
+        # A mode or power change can also adjust the unit's targets and fan.
+        # Take that whole read as the new reference after a local change.
+        if external_change and not local_change:
+            self.last_manual_change = detected_at
 
     async def _async_update_data(self) -> dict:
         """Poll the device, persisting whatever the attempt established."""
@@ -1049,6 +1099,16 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
         # The link is demonstrably up and the device demonstrably answers,
         # which is exactly what setup could not assume.
         await self._async_backfill_device_info()
+
+        if self.session is None:
+            # Persistent controllers keep old values when one query times out.
+            # Only a new GET can consume a pending write or signal a change.
+            fresh = {
+                key: status[key]
+                for key, reply in self._feature_statuses().items()
+                if key in status and reply is not before.get(key)
+            }
+            self.observe_settings(fresh, dt_util.utcnow())
 
         return status
 

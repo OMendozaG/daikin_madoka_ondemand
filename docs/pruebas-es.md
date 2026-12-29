@@ -1,6 +1,6 @@
 # Prueba de Daikin Madoka On-Demand en Home Assistant OS
 
-Versión preliminar [v3.16.3b2](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/tag/v3.16.3b2).
+Versión preliminar [v3.16.3b3](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/tag/v3.16.3b3).
 La radio se ha simulado en las pruebas automáticas. Esta guía permite comprobar
 el comportamiento físico del BRC1H y volver a la versión anterior.
 
@@ -14,14 +14,14 @@ el comportamiento físico del BRC1H y volver a la versión anterior.
 2. Mantén el adaptador que ya funciona. En VirtualBox comprueba que la VM
    tiene asignado el dispositivo USB. Comprueba en Home Assistant que Bluetooth
    lo detecta. No borres la entrada de Daikin Madoka, sus entidades ni los vínculos.
-3. Descarga [daikin_madoka.zip](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/download/v3.16.3b2/daikin_madoka.zip).
+3. Descarga [daikin_madoka.zip](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/download/v3.16.3b3/daikin_madoka.zip).
    Con acceso a la carpeta de configuración, guarda la carpeta original
    `custom_components/daikin_madoka` fuera de `custom_components`. Extrae el ZIP
    en una carpeta nueva con el mismo nombre. Desde el complemento Terminal & SSH
    la ruta habitual es `/config`. El SSH del host puede mostrar otra ruta.
    Identifica la carpeta por `configuration.yaml` antes de cambiar nada.
 4. Comprueba que `/config/custom_components/daikin_madoka/manifest.json` contiene
-   `"version": "3.16.3b2"` y que `session.py` está a su lado. Evita anidar
+   `"version": "3.16.3b3"` y que `session.py` está a su lado. Evita anidar
    dos carpetas `daikin_madoka`. Reinicia Home Assistant.
 5. En **Ajustes → Dispositivos y servicios → Daikin Madoka → Configurar**
    verifica primero **Conexión permanente**. Después elige **Conexión bajo
@@ -43,7 +43,7 @@ para probar esta versión.
 - Desde Core 2026.11, abre **Ajustes → Marketplace → Añadir desde enlace**.
   Conecta GitHub si lo pide, introduce
   `https://github.com/OMendozaG/daikin_madoka_ondemand` y añade el repositorio.
-  Ábrelo y selecciona **⋮ → Instalar otra versión → v3.16.3b2**.
+  Ábrelo y selecciona **⋮ → Instalar otra versión → v3.16.3b3**.
   Si solo aparece `main`, esa rama instala la carpeta de la integración
   y puede cambiar entre versiones. Para probar exactamente la beta, usa el ZIP
   anterior. Un error 404 en `releases/download/main/daikin_madoka.zip`
@@ -56,7 +56,7 @@ para probar esta versión.
   configuración inicial de un mando nuevo puede necesitar confirmar un
   código físico. Sigue los [requisitos del proyecto](../README.md#requirements).
 
-## Opciones y pruebas de la beta 2
+## Opciones y pruebas de la beta 3
 
 Si el fork ya está instalado desde Marketplace, actualízalo desde su ficha,
 reinicia Home Assistant y recarga el navegador para cargar la tarjeta nueva.
@@ -90,6 +90,36 @@ demanda** cada **300 segundos**. Verifica los valores en **Configurar**.
    `command_pending` y `assumed_state`. Si falla se recupera la última lectura
    confirmada. Las automatizaciones deben esperar a que `command_pending` y
    `data_stale` estén desactivados antes de actuar sobre valores confirmados.
+
+## Manejado manualmente
+
+En la ficha del dispositivo, el sensor **Manejado manualmente** muestra la
+fecha y hora del último cambio externo detectado. También puedes consultarlo
+en **Herramientas para desarrolladores → Plantillas**. Sustituye el identificador
+del ejemplo por el de tu climatizador.
+
+```jinja
+{{ state_attr('climate.madoka', 'last_manual_change') }}
+```
+
+1. La primera lectura fija la referencia. Hasta detectar un cambio externo,
+   el sensor indica «Desconocido» y el atributo vale `None`.
+2. Desde Home Assistant cambia la consigna, el modo, la velocidad del ventilador
+   o el encendido. Comprueba que se guardan los valores confirmados y se mantiene
+   la hora anterior. Si la verificación es parcial, solo se actualizan los
+   registros leídos.
+3. Cambia uno de esos ajustes en el mando o en Madoka Assistant. Cierra la app
+   para liberar el Bluetooth. El siguiente sondeo correcto actualizará el
+   climatizador y la hora. Repite el sondeo sin tocar nada y comprueba que la
+   hora se conserva. Devuelve el ajuste al valor anterior desde el mando y
+   comprueba que la hora avanza de nuevo.
+4. Recarga la integración y comprueba que se recupera la fecha del sensor.
+   La primera lectura tras la recarga vuelve a fijar la referencia.
+
+La hora corresponde a la detección. Con el intervalo predeterminado de 300 s
+puede haber varios minutos de diferencia. El mando, la aplicación y una
+programación del equipo pueden producir el mismo resultado. Si el ajuste
+vuelve a su valor anterior entre dos lecturas, el cambio pasa inadvertido.
 
 ## Protocolo manual
 

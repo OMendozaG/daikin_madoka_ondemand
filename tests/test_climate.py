@@ -1086,23 +1086,19 @@ async def test_command_failure_raises_homeassistant_error(
 # --- Write feedback ---------------------------------------------------------
 
 
-async def test_write_pushes_the_new_state_before_the_confirming_poll(
+async def test_persistent_write_waits_for_the_confirming_poll(
     hass: HomeAssistant,
 ) -> None:
-    """The acknowledged value reaches the UI before the full re-poll runs.
-
-    pymadoka stores the written status as soon as the unit acknowledges it,
-    so the entity can show it at once; waiting for the boost refresh (a
-    whole poll over BLE) left the card showing the old state for seconds.
-    """
+    """The acknowledged request is neither a reading nor a manual change."""
     entity = _entity(hass, _mock_controller())
     coordinator = entity.coordinator
-    order: list[str] = []
-    coordinator.async_update_listeners = MagicMock(
-        side_effect=lambda: order.append("push")
-    )
-    coordinator.async_boost = AsyncMock(side_effect=lambda: order.append("boost"))
+    coordinator.async_update_listeners = MagicMock()
+    power = entity.controller.power_state
+    power.update.side_effect = lambda value: setattr(power, "status", value)
 
     await entity.async_turn_off()
 
-    assert order[:2] == ["push", "boost"]
+    coordinator.async_update_listeners.assert_not_called()
+    coordinator.async_boost.assert_awaited_once()
+    assert entity.hvac_mode == HVACMode.COOL
+    assert coordinator.last_manual_change is None

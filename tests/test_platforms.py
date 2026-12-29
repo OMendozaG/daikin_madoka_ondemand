@@ -119,6 +119,7 @@ async def test_sensor_setup_creates_all_sensors(hass: HomeAssistant) -> None:
         f"{MAC}_error_code",
         f"{MAC}_rssi",
         f"{MAC}_operating_time",
+        f"{MAC}_last_manual_change",
         f"{MAC}_connection_source",
         f"{MAC}_connection_status",
     } | THERMISTOR_UNIQUE_IDS

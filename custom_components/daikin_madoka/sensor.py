@@ -71,6 +71,7 @@ async def async_setup_entry(
                 MadokaThermistorSensor(coordinator, key) for key in THERMISTOR_SENSORS
             )
         entities.append(MadokaRssiSensor(coordinator))
+        entities.append(MadokaManualChangeSensor(coordinator))
         entities.append(MadokaRuntimeSensor(coordinator))
         if energy_enabled:
             entities.extend(
@@ -404,6 +405,39 @@ class MadokaConnectionStatusSensor(MadokaLinkSensor):
             "data_stale": session.stale if session else bool(failures or not last),
             "last_error": session.error if session else c.last_poll_error,
         }
+
+
+class MadokaManualChangeSensor(MadokaEntity, RestoreSensor):
+    """Last time a read detected a setting changed outside this integration."""
+
+    _attr_translation_key = "last_manual_change"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    def __init__(self, coordinator: MadokaCoordinator) -> None:
+        super().__init__(coordinator, "last_manual_change")
+
+    async def async_added_to_hass(self) -> None:
+        """Restore only the timestamp. The first read establishes the baseline."""
+        await super().async_added_to_hass()
+        last = await self.async_get_last_sensor_data()
+        if (
+            self.coordinator.last_manual_change is None
+            and last is not None
+            and isinstance(last.native_value, datetime)
+            and last.native_value.tzinfo is not None
+        ):
+            self.coordinator.last_manual_change = last.native_value
+            self.coordinator.async_update_listeners()
+
+    @property
+    def available(self) -> bool:
+        """The last detection remains useful while the thermostat is offline."""
+        return True
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Return the detection time, unknown until the first change."""
+        return self.coordinator.last_manual_change
 
 
 class MadokaRuntimeSensor(MadokaEntity, RestoreSensor):
