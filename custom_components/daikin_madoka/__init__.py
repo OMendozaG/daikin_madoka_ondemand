@@ -32,6 +32,7 @@ from .const import (
     CONF_POLL_AFTER_CHANGES,
     CONF_PREFERRED_SOURCE,
     CONF_SYNC_ON_OPEN,
+    CONF_VERBOSE_CONNECTION,
     DEFAULT_DEVICE_TYPE,
     DEFAULT_DISCONNECT_DELAY,
     DEFAULT_SCAN_INTERVAL,
@@ -339,6 +340,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: MadokaConfigEntry) -> bo
             session_factory=factory if demand else None,
             command_options=_command_options(entry),
             sync_on_open=entry.options.get(CONF_SYNC_ON_OPEN, True),
+            verbose_connection=entry.options.get(CONF_VERBOSE_CONNECTION, False),
             friendly_name=friendly_name,
             energy_enabled=energy_enabled,
         )
@@ -425,8 +427,10 @@ async def _async_update_listener(
         return
     for coordinator in coordinators:
         sync = entry.options.get(CONF_SYNC_ON_OPEN, True)
-        if coordinator.sync_on_open != sync:
+        verbose = entry.options.get(CONF_VERBOSE_CONNECTION, False)
+        if coordinator.sync_on_open != sync or coordinator.verbose_connection != verbose:
             coordinator.sync_on_open = sync
+            coordinator.verbose_connection = verbose
             coordinator.async_update_listeners()
         coordinator.async_apply_scan_interval(scan_interval)
 

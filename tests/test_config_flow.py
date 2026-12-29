@@ -47,6 +47,7 @@ async def test_energy_polling_option_defaults_off(hass: HomeAssistant) -> None:
         "disconnect_delay": 15,
         "poll_after_changes": True,
         "sync_on_open": True,
+        "verbose_connection": False,
         CONF_ENABLE_ENERGY: False,
     }
 

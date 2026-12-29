@@ -346,6 +346,7 @@ class MadokaConnectionStatusSensor(MadokaLinkSensor):
 
     def __init__(self, coordinator: MadokaCoordinator) -> None:
         super().__init__(coordinator, "connection_status")
+        self._last_report: tuple[str, dict] | None = None
         if coordinator.session is not None:
             self._attr_options = [
                 "idle",
@@ -356,11 +357,27 @@ class MadokaConnectionStatusSensor(MadokaLinkSensor):
                 "authentication_error",
             ]
 
+    async def async_added_to_hass(self) -> None:
+        """Remember the initial state that HA writes after setup."""
+        await super().async_added_to_hass()
+        self._last_report = self.native_value, self.extra_state_attributes
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Skip identical reports, including previews and silent refreshes."""
+        report = self.native_value, self.extra_state_attributes
+        if self._last_report == report:
+            return
+        self._last_report = report
+        super()._handle_coordinator_update()
+
     @property
     def native_value(self) -> str:
         """Return the most specific diagnosis that currently applies."""
         coordinator = self.coordinator
         if coordinator.session is not None:
+            if not coordinator.verbose_connection:
+                return coordinator.session.link_result
             return coordinator.session.link
         if (
             self.controller.connection.connection_status is ConnectionStatus.CONNECTED
@@ -397,14 +414,25 @@ class MadokaConnectionStatusSensor(MadokaLinkSensor):
         session = c.session
         last = session.last_poll if session else c.last_successful_poll
         failures = session.failures if session else c.fail_count + c.skipped_polls
-        return {
+        attrs: dict = {
             "connection_mode": ON_DEMAND if session else PERSISTENT,
             "last_poll": "failed" if failures else ("success" if last else "pending"),
-            "last_successful_poll": last,
-            "consecutive_failed_polls": failures,
             "data_stale": session.stale if session else bool(failures or not last),
-            "last_error": session.error if session else c.last_poll_error,
         }
+        if session is not None:
+            attrs.update(
+                last_action_at=session.last_action_at,
+                last_action_result=session.last_action_result,
+            )
+        # A timestamp or incrementing count alone produces a state_changed
+        # event even if the BLE state and all climate readings stayed the same.
+        if c.verbose_connection:
+            attrs.update(
+                last_successful_poll=last,
+                consecutive_failed_polls=failures,
+                last_error=session.error if session else c.last_poll_error,
+            )
+        return attrs
 
 
 class MadokaManualChangeSensor(MadokaEntity, RestoreSensor):

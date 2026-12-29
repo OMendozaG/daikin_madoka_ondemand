@@ -71,6 +71,11 @@ class DemandSession:
         self._revision = 0
         self.confirmed = coordinator.controller
         self.link = "idle"
+        # A climate preview or another listener can refresh entities mid-poll.
+        # Keep the published outcome independent of the live BLE connection.
+        self.link_result = "idle"
+        self.last_action_result: str | None = None
+        self.last_action_at: datetime | None = None
         self.last_poll: datetime | None = None
         self.failures = 0
         self.stale = True
@@ -83,10 +88,15 @@ class DemandSession:
         self._advertise_after = 0.0
 
     def set_link(self, state: str) -> None:
-        """Expose transitions even while the coordinator refresh is pending."""
+        """Only detailed diagnostics need notifications for BLE transitions."""
         self.link = state
-        if not self._closing:
+        if self.coordinator.verbose_connection and not self._closing:
             self.coordinator.async_update_listeners()
+
+    def _finish_action(self, result: str) -> None:
+        """Publish the outcome with the next data or error notification."""
+        self.last_action_result = result
+        self.last_action_at = dt_util.utcnow()
 
     def validate_read(self, before: dict[str, Any]) -> None:
         """A swallowed query timeout must never turn a SET into a confirmed GET."""
@@ -264,6 +274,7 @@ class DemandSession:
         self.stale = True
         self.error = f"{stage}: {str(err) or type(err).__name__}"[:250]
         self.link = state
+        self.link_result = state
         now = monotonic()
         if now >= self._retry_after:
             if self.coordinator.pairing_backoff:
@@ -286,6 +297,7 @@ class DemandSession:
             if isinstance(feature, Feature) and feature.status is not None
         }
         self.confirmed = snapshot
+        self.link_result = "idle"
         self._connect_failures = 0
         self._retry_after = 0.0
         now = dt_util.utcnow()
@@ -332,15 +344,23 @@ class DemandSession:
                         if reconnect:
                             c._async_close_pairing_window()
                 self._commit(controller)
+                if reconnect:
+                    self._finish_action("success")
                 return data
         except asyncio.CancelledError:
             if self._active is None:
                 self.stale = True
-                self.set_link("idle")
+                self.link = "idle"
+                if not self._closing:
+                    if reconnect:
+                        self._finish_action("cancelled")
+                    c.async_update_listeners()
             raise
         except Exception as err:
             self._failed(err, "poll")
             self._record_failed_poll()
+            if reconnect:
+                self._finish_action("failed")
             c.async_update_listeners()
             if reconnect:
                 raise HomeAssistantError(self.error) from err
@@ -350,11 +370,7 @@ class DemandSession:
 
     async def reconnect(self) -> None:
         """The explicit button is the only session that opens a pairing window."""
-        try:
-            data = await self.poll(reconnect=True)
-        except HomeAssistantError:
-            self.coordinator.async_update_listeners()
-            raise
+        data = await self.poll(reconnect=True)
         self.coordinator.async_set_updated_data(data)
 
     async def _read_changes(
@@ -432,6 +448,7 @@ class DemandSession:
                             raise
                         stage = "disconnect"
                 self._commit(controller, keys=keys)
+                self._finish_action("success")
                 if keys is None:
                     c.async_set_updated_data(data)
                 else:
@@ -442,12 +459,18 @@ class DemandSession:
             if not waiting:
                 self.stale = True
                 self.error = f"{stage}: cancelled"
-                self.set_link("idle")
+                self.link = "idle"
+                if not self._closing:
+                    self._finish_action("cancelled")
+                    c.async_update_listeners()
             raise
         except ServiceValidationError:
+            self._finish_action("failed")
+            c.async_update_listeners()
             raise
         except Exception as err:
             self._failed(err, stage)
+            self._finish_action("failed")
             if stage == "verification poll":
                 self._record_failed_poll()
             c.async_update_listeners()

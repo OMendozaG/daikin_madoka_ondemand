@@ -34,8 +34,10 @@ from pytest_homeassistant_custom_component.common import (
 from homeassistant import config_entries
 from homeassistant.components.climate import HVACMode
 from homeassistant.const import CONF_SCAN_INTERVAL
+from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
@@ -45,6 +47,7 @@ from custom_components.daikin_madoka.climate import DaikinMadokaClimate
 from custom_components.daikin_madoka.const import (
     CONF_CONNECTION_MODE,
     CONF_MAC,
+    CONF_VERBOSE_CONNECTION,
     DOMAIN,
     ON_DEMAND,
     PERSISTENT,
@@ -311,6 +314,7 @@ async def test_rejected_command_does_not_hide_later_manual_change(setup_device):
 
 async def test_first_poll_and_recovery(setup_device, caplog):
     device, c, climate = setup_device
+    c.verbose_connection = True
     link = MadokaConnectionStatusSensor(c)
     assert set(link.options) == {
         "idle",
@@ -642,6 +646,105 @@ async def test_advertisement_grace_after_release(setup_device):
         await climate.async_turn_on()
     assert 0 < wait.await_args.args[0] <= 3
     assert climate.hvac_mode == HVACMode.COOL
+
+
+async def test_connection_events_and_live_verbose_option(hass, mock_bluetooth, freezer):
+    """Count events published by HA, including attribute-only changes."""
+    device = Device()
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_MAC: MAC})
+    entry.add_to_hass(hass)
+    with (
+        patch("custom_components.daikin_madoka.Controller", device.factory),
+        patch("custom_components.daikin_madoka.async_register_card", AsyncMock()),
+        patch(f"{BT}.async_address_present", return_value=True),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        c = entry.runtime_data[MAC]
+        climate = DaikinMadokaClimate(c)
+        sensor = er.async_get(hass).async_get_entity_id(
+            "sensor", DOMAIN, f"{MAC}_connection_status"
+        )
+        events = []
+
+        @callback
+        def capture(event):
+            events.append(event.data["new_state"].state)
+
+        unsubscribe = async_track_state_change_event(hass, sensor, capture)
+        assert not c.verbose_connection
+        freezer.tick(301)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+        assert device.events.count("poll") == 2
+        assert events == []
+
+        # A climate preview and a held link must not leak transient states.
+        device.failure = "delay"
+        command = asyncio.create_task(climate.async_turn_on())
+        await asyncio.wait_for(device.entered.wait(), 2)
+        c.async_update_listeners()
+        await asyncio.sleep(0)
+        assert c.session.link == "connected" and not events
+        device.release.set()
+        await command
+        device.failure = None
+        freezer.tick(16)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+        assert c.session.link == "idle"
+        assert events == ["idle"]
+        attrs = hass.states.get(sensor).attributes
+        assert attrs["last_action_result"] == "success"
+        assert attrs["last_action_at"] is not None
+        assert "last_successful_poll" not in attrs
+
+        events.clear()
+        device.failure = "ignored"
+        with pytest.raises(HomeAssistantError):
+            await climate.async_turn_off()
+        await hass.async_block_till_done()
+        assert events == ["connection_error"]
+        assert hass.states.get(sensor).attributes["last_action_result"] == "failed"
+        device.failure = None
+        await c.async_refresh()
+        await c.async_refresh()
+        await hass.async_block_till_done()
+        assert events == ["connection_error", "idle"]
+
+        events.clear()
+        device.failure = "partial"
+        await c.async_refresh()
+        await c.async_refresh()
+        await hass.async_block_till_done()
+        assert events == ["connection_error"]
+        assert hass.states.get(sensor).attributes["data_stale"]
+        device.failure = None
+        await c.async_reconnect()
+        await hass.async_block_till_done()
+        assert events == ["connection_error", "idle"]
+        assert hass.states.get(sensor).attributes["last_action_result"] == "success"
+
+        options = hass.config_entries.options
+        form = await options.async_init(entry.entry_id)
+        values = form["data_schema"]({})
+        values[CONF_VERBOSE_CONNECTION] = True
+        await options.async_configure(form["flow_id"], values)
+        await hass.async_block_till_done()
+        assert entry.runtime_data[MAC] is c and c.verbose_connection
+        events.clear()
+        freezer.tick(5)
+        await c.async_refresh()
+        await hass.async_block_till_done()
+        assert events[:3] == ["connecting", "connected", "idle"]
+        attrs = hass.states.get(sensor).attributes
+        assert attrs["last_successful_poll"] == c.session.last_poll
+        events.clear()
+        await climate.async_turn_off()
+        await hass.async_block_till_done()
+        assert events[:2] == ["connecting", "connected"]
+        unsubscribe()
+        assert await hass.config_entries.async_unload(entry.entry_id)
 
 
 async def test_default_entry_and_held_link_unload(hass, mock_bluetooth):

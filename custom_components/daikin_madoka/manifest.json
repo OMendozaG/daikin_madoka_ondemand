@@ -19,5 +19,5 @@
   "issue_tracker": "https://github.com/OMendozaG/daikin_madoka_ondemand/issues",
   "loggers": ["pymadoka"],
   "requirements": ["pymadoka-ng==0.7.1"],
-  "version": "3.16.3b3"
+  "version": "3.16.3b4"
 }

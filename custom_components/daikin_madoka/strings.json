@@ -73,7 +73,8 @@
           "connect_for_changes": "Connect to apply changes",
           "disconnect_delay": "Auto-disconnect after changes (seconds)",
           "poll_after_changes": "Poll after changes and restart the interval",
-          "sync_on_open": "Sync when opening the Madoka panel"
+          "sync_on_open": "Sync when opening the Madoka panel",
+          "verbose_connection": "Detailed connection status"
         },
         "data_description": {
           "bonded_sources": "Untick a proxy that no longer holds this thermostat's pairing key (BlueSight shows which keys each proxy holds). Home Assistant will then never pair through it on its own, which stops repeated pairing codes on the thermostat screen. To pair a proxy again, press Reconnect at the thermostat. At least one proxy must stay ticked.",
@@ -81,7 +82,8 @@
           "disconnect_delay": "On demand only. Zero releases Bluetooth immediately.",
           "poll_after_changes": "On demand only. When off, verify only changed settings and keep the next scheduled poll.",
           "sync_on_open": "Opening the Madoka card or climate dialog requests a refresh, even if it needs a connection.",
-          "enable_energy_consumption": "Allow at least five minutes between readings for today. Other periods are read once a day."
+          "enable_energy_consumption": "Allow at least five minutes between readings for today. Other periods are read once a day.",
+          "verbose_connection": "Show Bluetooth transitions during polls and commands, poll times and error details. When off, show only action results, problems and recovery."
         }
       }
     },
@@ -195,11 +197,24 @@
           "pairing_slow": "Pairing not completing",
           "needs_pairing": "Needs pairing",
           "not_advertising": "Not seen by any proxy",
-          "idle": "Idle (disconnected)",
+          "idle": "Idle",
           "connecting": "Connecting",
           "busy_or_unreachable": "Busy or unreachable",
           "connection_error": "Connection error",
           "authentication_error": "Authentication error"
+        },
+        "state_attributes": {
+          "last_action_result": {
+            "name": "Last action",
+            "state": {
+              "success": "Successful",
+              "failed": "Failed",
+              "cancelled": "Cancelled"
+            }
+          },
+          "last_action_at": {
+            "name": "Last action time"
+          }
         }
       }
     },

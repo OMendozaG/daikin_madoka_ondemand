@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.16.3b4 — On-demand preview (2026-12-29)
+
+- Keep the connection sensor quiet during healthy automatic polls. Report
+  the result of an on-demand action once, including when the link stays open.
+- Enable **Detailed connection status** to show live Bluetooth transitions,
+  poll timestamps, failure counts and error details again.
+
 ## 3.16.3b3 — On-demand preview (2026-12-29)
 
 - Add a per-device **Manually operated** timestamp sensor and a climate

@@ -48,10 +48,11 @@
 
 ## Last verified upstream review
 
-2026-12-29 02:17 UTC. Stable integration `v3.16.2` at `6da13a1`
-(GitHub releases API, gh unavailable). Main advanced and #199 is new.
-Upstream main and #199 passed CI and Validate. Fork main `84f13bc`
-passed CI, Hassfest and HACS. No backports for this feature.
+2026-12-29 03:49 UTC. Stable integration `v3.16.2` at `6da13a1`
+(GitHub releases API, gh unavailable). No integration or library head
+changes since 02:17 UTC. Upstream main and #199 passed CI and Validate.
+Fork `8a45227` passed local tests, Hassfest and Marketplace extraction.
+No GitHub Actions runs reported for that SHA. No backports for this feature.
 Keep branch installs working
 without `zip_release` in hacs.json. When only pre-releases exist, Marketplace
 can select main and would request a nonexistent release asset for that branch.

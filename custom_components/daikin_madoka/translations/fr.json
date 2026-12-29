@@ -73,7 +73,8 @@
           "connect_for_changes": "Se connecter pour appliquer les changements",
           "disconnect_delay": "Déconnexion après les changements (secondes)",
           "poll_after_changes": "Interroger après modification et relancer le délai",
-          "sync_on_open": "Synchroniser à l’ouverture du panneau Madoka"
+          "sync_on_open": "Synchroniser à l’ouverture du panneau Madoka",
+          "verbose_connection": "État de connexion détaillé"
         },
         "data_description": {
           "bonded_sources": "Décochez un proxy qui ne détient plus la clé d'appairage de ce thermostat (BlueSight montre les clés de chaque proxy). Home Assistant ne lancera alors plus jamais d'appairage par lui tout seul, ce qui fait cesser les codes répétés sur l'écran du thermostat. Pour appairer de nouveau un proxy, appuyez sur Reconnecter devant le thermostat. Au moins un proxy doit rester coché.",
@@ -81,7 +82,8 @@
           "disconnect_delay": "À la demande uniquement. Zéro libère immédiatement le Bluetooth.",
           "poll_after_changes": "À la demande uniquement. Sinon, vérifier seulement les réglages modifiés et garder le prochain relevé.",
           "sync_on_open": "Ouvrir la carte ou la fenêtre du thermostat déclenche une lecture, même si une connexion est nécessaire.",
-          "enable_energy_consumption": "Au moins cinq minutes entre deux lectures du jour. Les autres périodes sont lues une fois par jour."
+          "enable_energy_consumption": "Au moins cinq minutes entre deux lectures du jour. Les autres périodes sont lues une fois par jour.",
+          "verbose_connection": "Affiche les étapes de connexion pendant les relevés et les commandes, l’heure des relevés et les détails des erreurs. Sinon, seuls les résultats des actions, les problèmes et le rétablissement apparaissent."
         }
       }
     },
@@ -195,11 +197,24 @@
           "pairing_slow": "Appairage qui n'aboutit pas",
           "needs_pairing": "Appairage requis",
           "not_advertising": "Vu par aucun proxy",
-          "idle": "En attente (déconnecté)",
+          "idle": "En attente",
           "connecting": "Connexion en cours",
           "busy_or_unreachable": "Occupé ou inaccessible",
           "connection_error": "Erreur de connexion",
           "authentication_error": "Erreur d’authentification"
+        },
+        "state_attributes": {
+          "last_action_result": {
+            "name": "Résultat de la dernière action",
+            "state": {
+              "success": "Réussie",
+              "failed": "Échouée",
+              "cancelled": "Annulée"
+            }
+          },
+          "last_action_at": {
+            "name": "Heure de la dernière action"
+          }
         }
       }
     },

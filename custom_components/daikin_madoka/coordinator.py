@@ -703,10 +703,12 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
         session_factory: Callable[[], Controller] | None = None,
         command_options: CommandOptions | None = None,
         sync_on_open: bool = True,
+        verbose_connection: bool = False,
     ) -> None:
         """Initialize the coordinator."""
         self.controller = controller
         self.sync_on_open = sync_on_open
+        self.verbose_connection = verbose_connection
         self.session = (
             DemandSession(self, session_factory, command_options or CommandOptions())
             if session_factory else None

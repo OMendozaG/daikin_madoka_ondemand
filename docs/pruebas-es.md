@@ -1,6 +1,6 @@
 # Prueba de Daikin Madoka On-Demand en Home Assistant OS
 
-Versión preliminar [v3.16.3b3](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/tag/v3.16.3b3).
+Versión preliminar [v3.16.3b4](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/tag/v3.16.3b4).
 La radio se ha simulado en las pruebas automáticas. Esta guía permite comprobar
 el comportamiento físico del BRC1H y volver a la versión anterior.
 
@@ -14,14 +14,14 @@ el comportamiento físico del BRC1H y volver a la versión anterior.
 2. Mantén el adaptador que ya funciona. En VirtualBox comprueba que la VM
    tiene asignado el dispositivo USB. Comprueba en Home Assistant que Bluetooth
    lo detecta. No borres la entrada de Daikin Madoka, sus entidades ni los vínculos.
-3. Descarga [daikin_madoka.zip](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/download/v3.16.3b3/daikin_madoka.zip).
+3. Descarga [daikin_madoka.zip](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/download/v3.16.3b4/daikin_madoka.zip).
    Con acceso a la carpeta de configuración, guarda la carpeta original
    `custom_components/daikin_madoka` fuera de `custom_components`. Extrae el ZIP
    en una carpeta nueva con el mismo nombre. Desde el complemento Terminal & SSH
    la ruta habitual es `/config`. El SSH del host puede mostrar otra ruta.
    Identifica la carpeta por `configuration.yaml` antes de cambiar nada.
 4. Comprueba que `/config/custom_components/daikin_madoka/manifest.json` contiene
-   `"version": "3.16.3b3"` y que `session.py` está a su lado. Evita anidar
+   `"version": "3.16.3b4"` y que `session.py` está a su lado. Evita anidar
    dos carpetas `daikin_madoka`. Reinicia Home Assistant.
 5. En **Ajustes → Dispositivos y servicios → Daikin Madoka → Configurar**
    verifica primero **Conexión permanente**. Después elige **Conexión bajo
@@ -43,7 +43,7 @@ para probar esta versión.
 - Desde Core 2026.11, abre **Ajustes → Marketplace → Añadir desde enlace**.
   Conecta GitHub si lo pide, introduce
   `https://github.com/OMendozaG/daikin_madoka_ondemand` y añade el repositorio.
-  Ábrelo y selecciona **⋮ → Instalar otra versión → v3.16.3b3**.
+  Ábrelo y selecciona **⋮ → Instalar otra versión → v3.16.3b4**.
   Si solo aparece `main`, esa rama instala la carpeta de la integración
   y puede cambiar entre versiones. Para probar exactamente la beta, usa el ZIP
   anterior. Un error 404 en `releases/download/main/daikin_madoka.zip`
@@ -56,12 +56,15 @@ para probar esta versión.
   configuración inicial de un mando nuevo puede necesitar confirmar un
   código físico. Sigue los [requisitos del proyecto](../README.md#requirements).
 
-## Opciones y pruebas de la beta 3
+## Opciones y pruebas de la beta 4
 
 Si el fork ya está instalado desde Marketplace, actualízalo desde su ficha,
 reinicia Home Assistant y recarga el navegador para cargar la tarjeta nueva.
 Se conservan los ajustes guardados. Sin ajustes previos se usa **Conexión bajo
 demanda** cada **300 segundos**. Verifica los valores en **Configurar**.
+
+Para comprobar los tiempos en los pasos siguientes, activa **Estado de
+conexión detallado** en **Configurar**. Puedes desactivarlo al terminar.
 
 1. Deja activo **Conectar para aplicar cambios**. Apagado, las órdenes solo
    funcionan si hay una conexión abierta. No se guardan para un sondeo futuro.
@@ -90,6 +93,22 @@ demanda** cada **300 segundos**. Verifica los valores en **Configurar**.
    `command_pending` y `assumed_state`. Si falla se recupera la última lectura
    confirmada. Las automatizaciones deben esperar a que `command_pending` y
    `data_stale` estén desactivados antes de actuar sobre valores confirmados.
+
+## Estado de conexión detallado
+
+Viene desactivado, también al actualizar. Con la conexión bajo demanda, un
+sondeo correcto sin incidencias no genera eventos del sensor de conexión.
+Al enviar una orden o pulsar **Reconectar**, consulta el resultado final en
+`last_action_result` y la hora en `last_action_at`. El sensor indica
+«En espera» aunque el enlace siga abierto unos segundos para otra orden.
+Los fallos y la recuperación siguen visibles. El climatizador y el sensor
+**Manejado manualmente** se actualizan con normalidad.
+
+Actívalo para ver «Conectando», «Conectado» y «En espera» durante sondeos y
+acciones. También recupera los atributos `last_successful_poll`,
+`consecutive_failed_polls` y `last_error` en ambos modos de conexión.
+Si tienes automatizaciones que los consultan, activa esta opción al actualizar.
+El cambio se aplica sin reiniciar Home Assistant.
 
 ## Manejado manualmente
 
@@ -126,7 +145,7 @@ vuelve a su valor anterior entre dos lecturas, el cambio pasa inadvertido.
 | Prueba | Qué comprobar |
 | --- | --- |
 | Referencia | Conexión permanente, mismos identificadores, lecturas y órdenes que con la versión original. |
-| Primera consulta | Al guardar bajo demanda observa el sensor de estado. Tras conectar y leer debe indicar «En espera (desconectado)». La climatización sigue disponible y el problema de datos desactualizados está apagado. |
+| Primera consulta | Al guardar bajo demanda observa el sensor de estado. Tras conectar y leer debe indicar «En espera». La climatización sigue disponible y el problema de datos desactualizados está apagado. |
 | Móvil | Abre Madoka Assistant y cambia una consigna. Mantén el móvil conectado durante una consulta. Comprueba que el dato anterior se conserva, aparece el aviso desde el primer fallo y aumenta el contador. No pulses Reconectar. |
 | Orden con el móvil conectado | Intenta una sola orden inocua y comprueba el error en HA si el móvil retiene el enlace. Comprueba en el mando qué ocurrió. Una consigna provisional debe desaparecer al fallar. La orden no debe repetirse. |
 | Recuperación | Cierra completamente la aplicación. Espera al siguiente sondeo, que puede demorarse hasta 15 minutos si se activó la protección. Comprueba la lectura física, la fecha, el contador a cero y el retorno a espera. |

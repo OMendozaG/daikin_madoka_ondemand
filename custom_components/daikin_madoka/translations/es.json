@@ -73,7 +73,8 @@
           "connect_for_changes": "Conectar para aplicar cambios",
           "disconnect_delay": "Autodesconexión después de cambios (segundos)",
           "poll_after_changes": "Sondear tras los cambios y reiniciar el intervalo",
-          "sync_on_open": "Sincronizar al abrir el panel del Madoka"
+          "sync_on_open": "Sincronizar al abrir el panel del Madoka",
+          "verbose_connection": "Estado de conexión detallado"
         },
         "data_description": {
           "bonded_sources": "Desmarque un proxy que ya no tenga la clave de emparejamiento de este termostato (BlueSight muestra las claves de cada proxy). Home Assistant ya no emparejará nunca por él por su cuenta, lo que detiene los códigos de emparejamiento repetidos en la pantalla del termostato. Para volver a emparejar un proxy, pulse Reconectar junto al termostato. Al menos un proxy debe quedar marcado.",
@@ -81,7 +82,8 @@
           "connect_for_changes": "Solo bajo demanda. Si se desactiva, los cambios requieren una conexión abierta.",
           "disconnect_delay": "Solo bajo demanda. Con cero se libera el Bluetooth de inmediato.",
           "poll_after_changes": "Solo bajo demanda. Si se desactiva, se verifica únicamente lo modificado y se mantiene el próximo sondeo programado.",
-          "sync_on_open": "Al abrir la tarjeta Madoka o el diálogo de climatización se solicita una lectura, aunque haya que conectar."
+          "sync_on_open": "Al abrir la tarjeta Madoka o el diálogo de climatización se solicita una lectura, aunque haya que conectar.",
+          "verbose_connection": "Muestra las fases de conexión durante los sondeos y las órdenes, la hora del sondeo y los detalles de los errores. Desactivado, solo muestra el resultado de las acciones, los fallos y la recuperación."
         }
       }
     },
@@ -195,11 +197,24 @@
           "pairing_slow": "El emparejamiento no se completa",
           "needs_pairing": "Requiere emparejamiento",
           "not_advertising": "Ningún proxy lo detecta",
-          "idle": "En espera (desconectado)",
+          "idle": "En espera",
           "connecting": "Conectando",
           "busy_or_unreachable": "Ocupado o inaccesible",
           "connection_error": "Error de conexión",
           "authentication_error": "Error de autenticación"
+        },
+        "state_attributes": {
+          "last_action_result": {
+            "name": "Resultado de la última acción",
+            "state": {
+              "success": "Correcta",
+              "failed": "Fallida",
+              "cancelled": "Cancelada"
+            }
+          },
+          "last_action_at": {
+            "name": "Hora de la última acción"
+          }
         }
       }
     },

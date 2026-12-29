@@ -4,7 +4,7 @@
 [![Validate](https://github.com/OMendozaG/daikin_madoka_ondemand/actions/workflows/validate.yml/badge.svg)](https://github.com/OMendozaG/daikin_madoka_ondemand/actions/workflows/validate.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Hardware testing preview [v3.16.3b3](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/tag/v3.16.3b3)** · [Guía de instalación y pruebas en español](docs/pruebas-es.md)
+**Hardware testing preview [v3.16.3b4](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/tag/v3.16.3b4)** · [Guía de instalación y pruebas en español](docs/pruebas-es.md)
 
 Fork of [dasimon135/daikin_madoka](https://github.com/dasimon135/daikin_madoka).
 A BRC1H accepts one Bluetooth client. The new **On-demand connection**
@@ -22,11 +22,11 @@ Home Assistant and reload the dashboard in the browser.
 **Switching from the original Daikin Madoka?** Keep the configured integration, its device,
 entity IDs, automations and Bluetooth keys. Make a full Home Assistant backup,
 pause automatic updates for the original package and pause climate automations.
-Download [daikin_madoka.zip](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/download/v3.16.3b3/daikin_madoka.zip).
+Download [daikin_madoka.zip](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/download/v3.16.3b4/daikin_madoka.zip).
 Move the old `/config/custom_components/daikin_madoka` folder **outside**
 `custom_components`, then extract the ZIP into a fresh folder at the same path.
 Check that `/config/custom_components/daikin_madoka/manifest.json` contains
-`3.16.3b3`. Restart Home Assistant. To roll back, select persistent mode, restore
+`3.16.3b4`. Restart Home Assistant. To roll back, select persistent mode, restore
 the saved folder and restart, or restore your full backup. A store update of
 the original can overwrite a manual installation.
 
@@ -36,14 +36,14 @@ the original can overwrite a manual installation.
   (Core 2026.11+): Settings → Marketplace → Add from link. Connect GitHub
   if asked. Enter `https://github.com/OMendozaG/daikin_madoka_ondemand`,
   select Add and open the repository. Use ⋮ → Install another version →
-  `v3.16.3b3`. If only `main` is available, it installs from the current
+  `v3.16.3b4`. If only `main` is available, it installs from the current
   component directory and can change between releases. For the exact preview
   use the ZIP above. A 404 for `releases/download/main/daikin_madoka.zip`
   indicates old repository metadata.
 - [HACS](https://www.hacs.xyz/docs/faq/custom_repositories/) on earlier systems:
   HACS → ⋮ → Custom repositories. Paste the same URL, choose Integration
   and add it. Open the fork, enable beta versions if needed, select
-  `v3.16.3b3` and download. Restart HA and follow [Setup](#setup).
+  `v3.16.3b4` and download. Restart HA and follow [Setup](#setup).
 - This is a custom repository, outside the general catalog. The domain
   `daikin_madoka` deliberately stays unchanged. Two repositories cannot
   own it in [Marketplace](https://contributors.home-assistant.io/marketplace/).
@@ -122,19 +122,29 @@ reads cannot be detected. No extra Bluetooth reads are needed.
 ## On-demand diagnostics and error handling
 
 The existing **Connection status** sensor remains readable when the link is down.
+**Detailed connection status** is off by default, including after an upgrade.
+Successful routine polls leave this sensor alone. Commands and Reconnect
+update `last_action_result` (success, failed or cancelled) and `last_action_at`
+once at completion. A failed poll and subsequent recovery remain visible.
+The climate entity and **Manually operated** sensor still update normally.
+
+Enable the option under **Configure** to see each connection step, poll
+timestamps and failure counts. It takes effect without a restart or an extra
+Bluetooth connection. Enable it for existing automations that use these details.
 Use the translated labels in the UI or these raw states in automations.
 
 | State | Meaning |
 | --- | --- |
-| `idle` | Deliberately disconnected, ready for work. |
-| `connecting` / `connected` | Opening a session / active exchange. |
+| `idle` | Ready. With details off, the link may still be open for reuse. |
+| `connecting` / `connected` | Opening a session / active exchange with details enabled. |
 | `busy_or_unreachable` | No usable route, no advertising or a timeout. HA cannot tell whether the phone is responsible. |
 | `connection_error` | Communication, readback or cleanup failed. Check `last_error`. |
 | `authentication_error` | Pairing was refused, stalled or suspended. Check Repairs and the existing bond before using Reconnect. |
 
-Attributes include `connection_mode`, `last_poll` (pending/success/failed),
-`last_successful_poll` (UTC), `consecutive_failed_polls`, `data_stale`
-and `last_error`. A full verified command read counts as a successful poll.
+Attributes include `connection_mode`, `last_poll` (pending/success/failed)
+and `data_stale`. Detailed mode adds `last_successful_poll` (UTC),
+`consecutive_failed_polls` and `last_error` in both connection modes.
+A full verified command read counts as a successful poll.
 A partial check leaves polling diagnostics unchanged. The **Data may be stale**
 problem binary sensor and the climate entity's `data_stale` attribute need
 no custom card. Check them before using cached values to drive automation.
@@ -167,7 +177,8 @@ runtime counter restoration and persistent pairing protections are unchanged.
 1. Record entity IDs and readings with the existing adapter and the phone
    disconnected. Confirm persistent mode still polls, accepts actions and
    keeps the link. Switch to on-demand at 300 s.
-2. Watch one initial read and one scheduled poll finish in `idle`. Connect
+2. Enable **Detailed connection status**. Watch one initial read and one
+   scheduled poll finish in `idle`. Connect
    Madoka Assistant during the gap. Hold the connection over the next poll,
    change a setpoint on the phone and check stale status, retained readings,
    warning and failure count. Try one HA command while occupied. Check that

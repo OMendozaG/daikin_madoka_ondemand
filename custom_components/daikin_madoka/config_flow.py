@@ -44,6 +44,7 @@ from .const import (
     CONF_POLL_AFTER_CHANGES,
     CONF_PREFERRED_SOURCE,
     CONF_SYNC_ON_OPEN,
+    CONF_VERBOSE_CONNECTION,
     DEFAULT_DEVICE_TYPE,
     DEFAULT_DISCONNECT_DELAY,
     DEFAULT_SCAN_INTERVAL,
@@ -700,6 +701,10 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             vol.Required(
                 CONF_SYNC_ON_OPEN,
                 default=entry.options.get(CONF_SYNC_ON_OPEN, True),
+            ): bool,
+            vol.Required(
+                CONF_VERBOSE_CONNECTION,
+                default=entry.options.get(CONF_VERBOSE_CONNECTION, False),
             ): bool,
             vol.Required(
                 CONF_ENABLE_ENERGY,
