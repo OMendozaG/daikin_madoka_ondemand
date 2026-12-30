@@ -1,10 +1,10 @@
-# Daikin Madoka On-Demand for Home Assistant
+# home-asistant-daikin_madoka
 
-[![CI](https://github.com/OMendozaG/daikin_madoka_ondemand/actions/workflows/ci.yml/badge.svg)](https://github.com/OMendozaG/daikin_madoka_ondemand/actions/workflows/ci.yml)
-[![Validate](https://github.com/OMendozaG/daikin_madoka_ondemand/actions/workflows/validate.yml/badge.svg)](https://github.com/OMendozaG/daikin_madoka_ondemand/actions/workflows/validate.yml)
+[![CI](https://github.com/OMendozaG/home-asistant-daikin_madoka/actions/workflows/ci.yml/badge.svg)](https://github.com/OMendozaG/home-asistant-daikin_madoka/actions/workflows/ci.yml)
+[![Validate](https://github.com/OMendozaG/home-asistant-daikin_madoka/actions/workflows/validate.yml/badge.svg)](https://github.com/OMendozaG/home-asistant-daikin_madoka/actions/workflows/validate.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Hardware testing preview [v3.16.3b4](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/tag/v3.16.3b4)** · [Guía de instalación y pruebas en español](docs/pruebas-es.md)
+**Hardware testing preview [v3.16.3b4](https://github.com/OMendozaG/home-asistant-daikin_madoka/releases/tag/v3.16.3b4)** · [Guía de instalación y pruebas en español](docs/pruebas-es.md)
 
 Fork of [dasimon135/daikin_madoka](https://github.com/dasimon135/daikin_madoka).
 A BRC1H accepts one Bluetooth client. The new **On-demand connection**
@@ -22,7 +22,7 @@ Home Assistant and reload the dashboard in the browser.
 **Switching from the original Daikin Madoka?** Keep the configured integration, its device,
 entity IDs, automations and Bluetooth keys. Make a full Home Assistant backup,
 pause automatic updates for the original package and pause climate automations.
-Download [daikin_madoka.zip](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/download/v3.16.3b4/daikin_madoka.zip).
+Download [daikin_madoka.zip](https://github.com/OMendozaG/home-asistant-daikin_madoka/releases/download/v3.16.3b4/daikin_madoka.zip).
 Move the old `/config/custom_components/daikin_madoka` folder **outside**
 `custom_components`, then extract the ZIP into a fresh folder at the same path.
 Check that `/config/custom_components/daikin_madoka/manifest.json` contains
@@ -34,7 +34,7 @@ the original can overwrite a manual installation.
 
 - [Marketplace](https://www.home-assistant.io/integrations/marketplace/#custom-repositories)
   (Core 2026.11+): Settings → Marketplace → Add from link. Connect GitHub
-  if asked. Enter `https://github.com/OMendozaG/daikin_madoka_ondemand`,
+  if asked. Enter `https://github.com/OMendozaG/home-asistant-daikin_madoka`,
   select Add and open the repository. Use ⋮ → Install another version →
   `v3.16.3b4`. If only `main` is available, it installs from the current
   component directory and can change between releases. For the exact preview
@@ -914,9 +914,9 @@ To get a useful answer on the first exchange, include:
 
 ### Staying informed
 
-Watch [fork releases](https://github.com/OMendozaG/daikin_madoka_ondemand/releases)
+Watch [fork releases](https://github.com/OMendozaG/home-asistant-daikin_madoka/releases)
 for testing builds. Report preview issues to this fork. Review the
-[upstream sync procedure](AGENTS.md) before contributing.
+[upstream sync procedure](docs/maintenance.md) before contributing.
 
 ---
 

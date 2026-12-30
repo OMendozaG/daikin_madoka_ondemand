@@ -1,9 +1,9 @@
-# Daikin Madoka On-Demand maintenance
+# Maintenance of home-asistant-daikin_madoka
 
 ## Check upstream at the beginning of each work session
 
 1. Inspect `git status -sb` and `git remote -v`. The fork is
-   `https://github.com/OMendozaG/daikin_madoka_ondemand.git` (origin).
+   `https://github.com/OMendozaG/home-asistant-daikin_madoka.git`.
    In a fresh clone run `git remote add upstream https://github.com/dasimon135/daikin_madoka.git`
    and `git remote set-url --push upstream DISABLED`.
 2. Run `git fetch --prune --tags upstream`, `git ls-remote --heads upstream`,
@@ -42,27 +42,25 @@
   following README. Keep simulated and physical evidence distinct.
 - For previews use a PEP 440 beta manifest version and matching GitHub
   pre-release tag with a leading v. Verify the downloadable daikin_madoka.zip
-  contains manifest.json at root. Keep the release and issue links on origin.
+  contains manifest.json at root. Keep the release and issue links on the fork.
   No catalog submissions or upstream PRs before real hardware tests and
   explicit approval. Avoid publishing personal settings, BLE captures or MACs.
 
 ## Last verified upstream review
 
-2026-12-29 03:49 UTC. Stable integration `v3.16.2` at `6da13a1`
-(GitHub releases API, gh unavailable). No integration or library head
-changes since 02:17 UTC. Upstream main and #199 passed CI and Validate.
-Fork `8a45227` passed local tests, Hassfest and Marketplace extraction.
-No GitHub Actions runs reported for that SHA. No backports for this feature.
+2026-12-30 00:14 UTC. Stable integration `v3.16.3` at `2c27f90`
+(GitHub releases API, gh unavailable). Upstream main passed CI and Validate.
+PR #199 merged and its branch was removed. Review the climate argument
+change separately before HA 2027.1. No backports during the repository rename.
 Keep branch installs working
 without `zip_release` in hacs.json. When only pre-releases exist, Marketplace
 can select main and would request a nonexistent release asset for that branch.
 
 | Head | Commit | Decision |
 | --- | --- | --- |
-| main | 74959d4 | #198 updates Marketplace wording. Fork already documents Marketplace. #193 is separate firmware work. |
+| main | 2c27f90 | #199 defines three climate service argument keys locally. #200 releases v3.16.3. #193 is separate firmware work. |
 | debug/esphome-getfunction-probe | 031dbe4 | Diagnostic GET probes for #175, extra firmware traffic. Excluded. |
 | debug/esphome-setpoint-args | 31b588f | Verbose firmware reply logging for #175. Excluded. |
-| fix/climate-deprecated-constants | 9a3be7b | #199 defines three climate service argument keys locally. Revisit after review for HA 2027.1 compatibility. |
 | fix/contended-proxy-reroute | 327f292 | Handles multiple controllers losing a shared proxy, also touches private routing counters and disconnect callbacks. Revisit after upstream review. Timeout accounting is already present on main. |
 
 pymadoka-ng 0.7.1 is the latest published dependency. Library main

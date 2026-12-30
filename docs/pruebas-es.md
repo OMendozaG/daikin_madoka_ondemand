@@ -1,6 +1,6 @@
-# Prueba de Daikin Madoka On-Demand en Home Assistant OS
+# Prueba de home-asistant-daikin_madoka en Home Assistant OS
 
-Versión preliminar [v3.16.3b4](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/tag/v3.16.3b4).
+Versión preliminar [v3.16.3b4](https://github.com/OMendozaG/home-asistant-daikin_madoka/releases/tag/v3.16.3b4).
 La radio se ha simulado en las pruebas automáticas. Esta guía permite comprobar
 el comportamiento físico del BRC1H y volver a la versión anterior.
 
@@ -14,7 +14,7 @@ el comportamiento físico del BRC1H y volver a la versión anterior.
 2. Mantén el adaptador que ya funciona. En VirtualBox comprueba que la VM
    tiene asignado el dispositivo USB. Comprueba en Home Assistant que Bluetooth
    lo detecta. No borres la entrada de Daikin Madoka, sus entidades ni los vínculos.
-3. Descarga [daikin_madoka.zip](https://github.com/OMendozaG/daikin_madoka_ondemand/releases/download/v3.16.3b4/daikin_madoka.zip).
+3. Descarga [daikin_madoka.zip](https://github.com/OMendozaG/home-asistant-daikin_madoka/releases/download/v3.16.3b4/daikin_madoka.zip).
    Con acceso a la carpeta de configuración, guarda la carpeta original
    `custom_components/daikin_madoka` fuera de `custom_components`. Extrae el ZIP
    en una carpeta nueva con el mismo nombre. Desde el complemento Terminal & SSH
@@ -42,7 +42,7 @@ para probar esta versión.
 
 - Desde Core 2026.11, abre **Ajustes → Marketplace → Añadir desde enlace**.
   Conecta GitHub si lo pide, introduce
-  `https://github.com/OMendozaG/daikin_madoka_ondemand` y añade el repositorio.
+  `https://github.com/OMendozaG/home-asistant-daikin_madoka` y añade el repositorio.
   Ábrelo y selecciona **⋮ → Instalar otra versión → v3.16.3b4**.
   Si solo aparece `main`, esa rama instala la carpeta de la integración
   y puede cambiar entre versiones. Para probar exactamente la beta, usa el ZIP
@@ -191,4 +191,4 @@ consigna. Deja las automatizaciones pausadas hasta terminar el protocolo.
 Anota para cada prueba la versión, adaptador o proxy, duración, estado del
 sensor, lectura física, resultado y hora. Si compartes registros, elimina
 direcciones Bluetooth, identificadores privados y códigos. Informa de los
-problemas en [las incidencias del fork](https://github.com/OMendozaG/daikin_madoka_ondemand/issues).
+problemas en [las incidencias del fork](https://github.com/OMendozaG/home-asistant-daikin_madoka/issues).

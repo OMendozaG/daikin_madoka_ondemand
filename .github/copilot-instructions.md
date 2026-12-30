@@ -1,12 +1,9 @@
-# Instructions Copilot — daikin_madoka
+# GitHub Copilot instructions for daikin_madoka
 
-> Complément à AGENTS.md, spécifique à GitHub Copilot.
-> Les règles générales sont dans AGENTS.md à la racine.
+Read the [maintenance guide](../docs/maintenance.md) for the Bluetooth Low
+Energy (BLE) implementation and integration requirements.
 
-## Comportement attendu
-
-- Toujours consulter AGENTS.md pour le contexte BLE et la stack
-- Pour le code Python HA : suivre la structure `custom_components/` standard
-- Pour ESPHome : générer du YAML valide avec lambdas C++ si nécessaire
-- Documenter systématiquement les UUIDs et octets BLE dans les commentaires
-- Ne pas suggérer de dépendances non standard pour HA (préférer ce qui est déjà intégré)
+- Follow the standard Home Assistant `custom_components/` layout for Python.
+- Generate valid ESPHome YAML and use C++ lambdas where needed.
+- Document BLE UUIDs and the meaning of individual bytes in code comments.
+- Prefer dependencies already included in Home Assistant.
