@@ -1,6 +1,5 @@
 """Smoke tests for the sensor, binary_sensor, button and number platforms."""
 
-from time import monotonic
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -10,10 +9,11 @@ from pymadoka.features.display import DisplayStatus
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from homeassistant import config_entries
-from homeassistant.components.sensor import SensorStateClass
+from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import Entity
+from homeassistant.util import dt as dt_util
 
 from custom_components.daikin_madoka import (
     binary_sensor as binary_sensor_platform,
@@ -120,9 +120,14 @@ async def test_sensor_setup_creates_all_sensors(hass: HomeAssistant) -> None:
         f"{MAC}_rssi",
         f"{MAC}_operating_time",
         f"{MAC}_last_manual_change",
+        f"{MAC}_last_update",
         f"{MAC}_connection_source",
         f"{MAC}_connection_status",
     } | THERMISTOR_UNIQUE_IDS
+    update = next(e for e in entities if e.unique_id == f"{MAC}_last_update")
+    assert update.entity_category is EntityCategory.DIAGNOSTIC
+    assert update.device_class is SensorDeviceClass.TIMESTAMP
+    assert update.available and update.native_value is None
 
 
 THERMISTOR_UNIQUE_IDS = {f"{MAC}_{key}" for key in THERMISTOR_SENSORS}
@@ -143,17 +148,9 @@ async def test_thermistor_sensors_are_disabled_diagnostics_reading_the_coordinat
 
     outdoor_air = by_id[f"{MAC}_thermistor_outdoor_air"]
     assert outdoor_air.native_value is None
-    coordinator.thermistors = MagicMock(
-        status=SimpleNamespace(
-            indoor_suction=14,
-            indoor_liquid_pipe=14,
-            indoor_gas_pipe=13,
-            outdoor_air=10,
-            outdoor_heat_exchanger=13,
-            outdoor_discharge=None,
-        )
-    )
-    coordinator._thermistors_read_at = monotonic()
+    coordinator.last_thermistors["outdoor_air"] = 10
+    coordinator.last_update_success = False
+    assert outdoor_air.available
     assert outdoor_air.native_value == 10
     assert by_id[f"{MAC}_thermistor_outdoor_discharge"].native_value is None
 
@@ -250,12 +247,22 @@ async def test_temperature_sensors_report_controller_values(
     entities = await _setup_platform(sensor_platform, hass, coordinator, entry)
     by_id = {entity.unique_id: entity for entity in entities}
 
+    coordinator.confirm_poll(
+        {"temperatures": vars(controller.temperatures.status)}, dt_util.utcnow()
+    )
     assert by_id[f"{MAC}_indoor_temperature"].native_value == 23.0
     assert by_id[f"{MAC}_outdoor_temperature"].native_value == 30.0
 
     controller.temperatures.status = None
-    assert by_id[f"{MAC}_indoor_temperature"].native_value is None
-    assert by_id[f"{MAC}_outdoor_temperature"].native_value is None
+    coordinator.last_update_success = False
+    assert by_id[f"{MAC}_indoor_temperature"].available
+    assert by_id[f"{MAC}_indoor_temperature"].native_value == 23.0
+    assert by_id[f"{MAC}_outdoor_temperature"].native_value == 30.0
+    coordinator.confirm_poll(
+        {"temperatures": {"indoor": 0.0, "outdoor": None}}, dt_util.utcnow()
+    )
+    assert by_id[f"{MAC}_indoor_temperature"].native_value == 0.0
+    assert by_id[f"{MAC}_outdoor_temperature"].native_value == 30.0
 
 
 async def test_energy_sensors_report_controller_counter_totals(
@@ -416,12 +423,19 @@ async def test_unit_status_sensors_report_the_flags(hass: HomeAssistant) -> None
     controller.unit_status.status = SimpleNamespace(
         defrost=True, error=True, warning=False, alarm=None, error_code="U4-01"
     )
+    coordinator.confirm_poll(
+        {"unit_status": vars(controller.unit_status.status)}, dt_util.utcnow()
+    )
     assert defrost.is_on is True
     assert error.is_on is True
     assert by_id[f"{MAC}_unit_alarm"].is_on is None
 
     controller.unit_status.status = None
+    coordinator.last_update_success = False
     assert defrost.is_on is None
+    assert not defrost.available
+    assert error.available and error.is_on is True
+    assert by_id[f"{MAC}_unit_warning"].is_on is False
 
 
 async def test_a_vam_gets_no_unit_status_sensors(hass: HomeAssistant) -> None:
@@ -449,19 +463,23 @@ async def test_the_error_code_sensor_shows_the_code(hass: HomeAssistant) -> None
 
     assert code.native_value is None
     assert code.entity_category is EntityCategory.DIAGNOSTIC
-    controller.unit_status.status = SimpleNamespace(
-        error_code="U4-01", last_error_code="U4-01"
+    coordinator.confirm_poll(
+        {"unit_status": {"error": True, "error_code": "U4-01", "last_error_code": "U4-01"}},
+        dt_util.utcnow(),
     )
+    coordinator.last_update_success = False
+    assert code.available
     assert code.native_value == "U4-01"
     # A healthy BRC1H still answers its last recorded code: attribute only.
-    controller.unit_status.status = SimpleNamespace(
-        error_code=None, last_error_code="U0-00"
+    coordinator.confirm_poll(
+        {"unit_status": {"error": False, "error_code": None, "last_error_code": "U0-00"}},
+        dt_util.utcnow(),
     )
     assert code.native_value is None
     assert code.extra_state_attributes == {"last_error_code": "U0-00"}
     controller.unit_status.status = None
     assert code.native_value is None
-    assert code.extra_state_attributes is None
+    assert code.extra_state_attributes == {"last_error_code": "U0-00"}
 
 
 # --- button ----------------------------------------------------------------

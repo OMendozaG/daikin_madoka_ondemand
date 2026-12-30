@@ -59,7 +59,6 @@ from .const import (
     ROUND_HEADROOM_S,
     STALE_GRACE,
     STOP_TIMEOUT,
-    THERMISTOR_MAX_AGE,
     THERMISTOR_READ_TIMEOUT,
     THERMISTOR_SCAN_INTERVAL,
     THERMISTOR_SENSORS,
@@ -692,6 +691,7 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
     # registry is only read at setup.
     thermistors: UnitThermistors | None = None
     _thermistors_read_at: float | None = None
+    _pending_thermistors: UnitThermistorsStatus | None = None
 
     def __init__(
         self,
@@ -721,6 +721,17 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
         # advertised local name ("Daikin"), so keep the user's chosen name here.
         self._friendly_name = friendly_name
         self.last_successful_poll: datetime | None = None
+        self.last_full_update: datetime | None = None
+        self.last_connection_source: str | None = None
+        self.last_temperatures: dict[str, float] = {}
+        self.last_thermistors: dict[str, int] = {}
+        self.last_unit_status: dict[str, Any] = {}
+        self.expected_features = {"power_state", "operation_mode"}
+        if hasattr(controller, "ventilation"):
+            self.expected_features.add("ventilation")
+        else:
+            self.expected_features.update(("set_point", "temperatures"))
+        self._probes_complete = False
         self.last_manual_change: datetime | None = None
         self._confirmed_settings: dict[str, Any] = {}
         self._pending_settings: dict[str, Any] = {}
@@ -805,6 +816,53 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
         for name in _CONTROL_FIELDS.get(key, ()):
             if getattr(actual, name, None) != self._pending_settings.get(name):
                 self._pending_settings.pop(name, None)
+
+    def confirm_poll(self, fresh: dict, now: datetime) -> None:
+        """Publish read-only measurements without feeding stale data into writes."""
+        complete = self._probes_complete and self.expected_features <= fresh.keys()
+        # Persistent controllers can report success with missing replies, even
+        # after a silent feature has been dropped from the controller entirely.
+        self.expected_features.update(
+            fresh.keys() - {"energy_consumption", "reset_clean_filter_timer"}
+        )
+        temperatures = fresh.get("temperatures", {})
+        for key in ("indoor", "outdoor"):
+            if (value := temperatures.get(key)) is not None:
+                self.last_temperatures[key] = value
+            elif key in self.last_temperatures:
+                complete = False
+        if self._pending_thermistors is not None:
+            missing_probe = False
+            for name in THERMISTOR_SENSORS.values():
+                reading = getattr(self._pending_thermistors, name, None)
+                if reading is not None:
+                    self.last_thermistors[name] = reading
+                elif name in self.last_thermistors:
+                    missing_probe = True
+            self._pending_thermistors = None
+            if missing_probe:
+                complete = False
+            else:
+                self._thermistors_read_at = monotonic()
+        if unit := fresh.get("unit_status"):
+            flags = ("error", "warning", "alarm")
+            for key in flags:
+                if unit.get(key) is not None:
+                    self.last_unit_status[key] = unit[key]
+                elif key in self.last_unit_status:
+                    complete = False
+            if unit.get("last_error_code") is not None:
+                self.last_unit_status["last_error_code"] = unit["last_error_code"]
+            # A confirmed clear must remove the active code, even when the
+            # device still reports the same historical code.
+            if unit.get("error_code"):
+                self.last_unit_status["error_code"] = unit["error_code"]
+            elif any(unit.get(key) is False for key in flags) and not any(
+                self.last_unit_status.get(key) for key in flags
+            ):
+                self.last_unit_status["error_code"] = None
+        if complete:
+            self.last_full_update = now
 
     def observe_settings(self, data: dict, detected_at: datetime) -> None:
         """Compare fresh replies with the previous confirmed values per device."""
@@ -1048,6 +1106,11 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
                     # that the attempt is over, honour it.
                     self._async_close_expired_pairing_window()
 
+        # A short session may close before HA reads the source entity.
+        self.last_connection_source = (
+            self.controller.connection.connected_source or "Local adapter"
+        )
+
     async def _async_poll(self) -> dict:
         """Query all features after connecting through the usual pairing guards."""
         await self._async_ensure_connected()
@@ -1096,7 +1159,13 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
         if not status:
             raise UpdateFailed(f"Device {self.address} did not answer any query")
 
-        await self._async_read_thermistors()
+        self._probes_complete = await self._async_read_thermistors()
+        if (
+            energy is not None
+            and not use_cached_energy
+            and energy.status is before.get("energy_consumption")
+        ):
+            self._probes_complete = False
 
         # The link is demonstrably up and the device demonstrably answers,
         # which is exactly what setup could not assume.
@@ -1110,35 +1179,29 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
                 for key, reply in self._feature_statuses().items()
                 if key in status and reply is not before.get(key)
             }
-            self.observe_settings(fresh, dt_util.utcnow())
+            now = dt_util.utcnow()
+            self.observe_settings(fresh, now)
+            self.confirm_poll(fresh, now)
 
         return status
 
-    async def _async_read_thermistors(self) -> None:
-        """Read the thermistors when due; a failure never fails the poll."""
+    async def _async_read_thermistors(self) -> bool:
+        """Stage a due probe until the enclosing poll is confirmed."""
+        self._pending_thermistors = None
         if self.thermistors is None:
-            return
+            return True
         last = self._thermistors_read_at
         if last is not None and monotonic() - last < THERMISTOR_SCAN_INTERVAL:
-            return
+            return True
         try:
             async with asyncio.timeout(THERMISTOR_READ_TIMEOUT):
                 await self.thermistors.query()
         except (TimeoutError, ConnectionAbortedError, ConnectionException) as err:
             # Retried on the next poll, not THERMISTOR_SCAN_INTERVAL later.
             _LOGGER.debug("Thermistor read of %s failed: %s", self.address, _describe(err))
-            return
-        self._thermistors_read_at = monotonic()
-
-    @property
-    def thermistor_status(self) -> UnitThermistorsStatus | None:
-        """The last thermistor read, or None once older than THERMISTOR_MAX_AGE."""
-        last = self._thermistors_read_at
-        if self.thermistors is None or last is None:
-            return None
-        if monotonic() - last > THERMISTOR_MAX_AGE:
-            return None
-        return self.thermistors.status
+            return False
+        self._pending_thermistors = self.thermistors.status
+        return self._pending_thermistors is not None
 
     def _feature_statuses(self) -> dict[str, Any]:
         """The current status object of every queryable feature that has one.
@@ -1166,10 +1229,9 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
         poll means no answer this cycle.
 
         Past FEATURE_MISS_LIMIT consecutive misses the status goes to None
-        (every entity reads it directly and already treats None as unknown)
         and the entry leaves the library's accumulated status dict, which
         refresh_status() never prunes on its own. The next answer brings it
-        back.
+        back. Diagnostic measurements have a separate last-known cache.
         """
         silent = [
             name
@@ -1190,8 +1252,7 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
             if misses != FEATURE_MISS_LIMIT:
                 continue
             _LOGGER.warning(
-                "%s: %s has not answered %d polls in a row; its entities show "
-                "unknown until it answers again",
+                "%s: %s has not answered %d polls in a row, dropping live status",
                 self.address,
                 name,
                 misses,

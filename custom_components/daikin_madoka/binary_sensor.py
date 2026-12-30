@@ -135,8 +135,21 @@ class MadokaUnitStatusBinarySensor(MadokaEntity, BinarySensorEntity):
         self.entity_description = description
 
     @property
+    def available(self) -> bool:
+        """Keep diagnostic flags readable without treating defrost as current."""
+        return (
+            self.entity_description.attribute in self.coordinator.last_unit_status
+            or super().available
+        )
+
+    @property
     def is_on(self) -> bool | None:
         """Return the flag, or None when the thermostat has not reported it."""
+        if self.entity_description.entity_category is EntityCategory.DIAGNOSTIC:
+            flag: bool | None = self.coordinator.last_unit_status.get(
+                self.entity_description.attribute
+            )
+            return flag
         status = self.controller.unit_status.status
         if status is None:
             return None

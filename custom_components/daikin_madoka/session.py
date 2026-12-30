@@ -101,11 +101,7 @@ class DemandSession:
     def validate_read(self, before: dict[str, Any]) -> None:
         """A swallowed query timeout must never turn a SET into a confirmed GET."""
         current = self.coordinator._feature_statuses()
-        required = {"power_state", "operation_mode"}
-        if hasattr(self.coordinator.controller, "ventilation"):
-            required.add("ventilation")
-        else:
-            required.update(("set_point", "temperatures"))
+        required = self.coordinator.expected_features.copy()
         # Optional features vary by indoor unit. Once observed, don't silently
         # lose them. Energy has its own probe/caching schedule.
         required.update(self.coordinator.data or {})
@@ -306,6 +302,7 @@ class DemandSession:
             fresh = {key: fresh[key] for key in keys}
         self.coordinator.observe_settings(fresh, now)
         if keys is None:
+            self.coordinator.confirm_poll(fresh, now)
             self.stale = False
             self.error = None
             self.last_poll = now

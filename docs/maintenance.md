@@ -48,10 +48,11 @@
 
 ## Last verified upstream review
 
-2026-12-30 00:14 UTC. Stable integration `v3.16.3` at `2c27f90`
+2026-12-30 02:23 UTC. Stable integration `v3.16.3` at `2c27f90`
 (GitHub releases API, gh unavailable). Upstream main passed CI and Validate.
 PR #199 merged and its branch was removed. Review the climate argument
-change separately before HA 2027.1. No backports during the repository rename.
+change separately before HA 2027.1. Integration and library heads unchanged
+since 00:14 UTC. No backports needed for diagnostic retention.
 Keep branch installs working
 without `zip_release` in hacs.json. When only pre-releases exist, Marketplace
 can select main and would request a nonexistent release asset for that branch.

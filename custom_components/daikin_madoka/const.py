@@ -128,12 +128,10 @@ ENERGY_PROBE_MAX_FAILURES = 3
 ENERGY_PROBE_RETRY_INTERVAL = 3600
 # Unit status thermistors (#162): one read is about ten round trips (0x4111
 # start, 0x0111 indoor and outdoor pages re-asked while pending, 0x4111 stop),
-# so it runs at most every THERMISTOR_SCAN_INTERVAL seconds, gives up after
-# THERMISTOR_READ_TIMEOUT, and a value older than THERMISTOR_MAX_AGE (three
-# missed reads) is no longer shown.
+# so it runs at most every THERMISTOR_SCAN_INTERVAL seconds and gives up after
+# THERMISTOR_READ_TIMEOUT. Keep the last reading across missed polls.
 THERMISTOR_SCAN_INTERVAL = 300
 THERMISTOR_READ_TIMEOUT = 20
-THERMISTOR_MAX_AGE = 900
 # unique_id suffix -> UnitThermistorsStatus attribute
 THERMISTOR_SENSORS = {
     "thermistor_indoor_suction": "indoor_suction",

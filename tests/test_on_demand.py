@@ -55,8 +55,13 @@ from custom_components.daikin_madoka.const import (
 from custom_components.daikin_madoka.coordinator import MadokaCoordinator
 from custom_components.daikin_madoka.number import MadokaDisplayNumber
 from custom_components.daikin_madoka.sensor import (
+    MadokaConnectionSourceSensor,
     MadokaConnectionStatusSensor,
+    MadokaIndoorSensor,
+    MadokaLastUpdateSensor,
     MadokaManualChangeSensor,
+    MadokaOutdoorSensor,
+    MadokaThermistorSensor,
 )
 from custom_components.daikin_madoka.session import CommandOptions
 from custom_components.daikin_madoka.util import bonded_paths
@@ -263,6 +268,12 @@ async def test_manual_sensor_restores_after_reload(hass, mock_bluetooth, mode):
         sensor = er.async_get(hass).async_get_entity_id(
             "sensor", DOMAIN, f"{MAC}_last_manual_change"
         )
+        updated = er.async_get(hass).async_get_entity_id(
+            "sensor", DOMAIN, f"{MAC}_last_update"
+        )
+        assert hass.states.get(updated).state == c.last_full_update.isoformat(
+            timespec="seconds"
+        )
         entity = hass.states.async_entity_ids("climate")[0]
         assert hass.states.get(sensor).state == "unknown"
         await DaikinMadokaClimate(c).async_turn_on()
@@ -299,17 +310,55 @@ async def test_post_write_read_includes_device_adjustments(setup_device):
     assert c.last_manual_change == c.session.last_poll
 
 
-async def test_rejected_command_does_not_hide_later_manual_change(setup_device):
+async def test_rejected_command_does_not_hide_later_manual_change(setup_device, freezer):
     device, c, climate = setup_device
     await c.async_refresh()
     device.failure = "ignored"
+    first = c.last_full_update
+    freezer.tick(15)
     with pytest.raises(HomeAssistantError):
         await climate.async_set_hvac_mode(HVACMode.HEAT)
+    assert c.last_full_update == first
     assert c.last_manual_change is None
     device.failure = None
     device.state["power_state"] = PowerStateStatus(True)
     await c.async_refresh()
     assert c.last_manual_change == c.session.last_poll
+
+
+async def test_last_update_and_measurements_survive_disconnection(setup_device, freezer):
+    device, c, _ = setup_device
+    update = MadokaLastUpdateSensor(c)
+    indoor = MadokaIndoorSensor(c)
+    outdoor = MadokaOutdoorSensor(c)
+    probe = MadokaThermistorSensor(c, "thermistor_outdoor_air")
+    source = MadokaConnectionSourceSensor(c)
+    assert update.native_value is None
+    c.thermistors = SimpleNamespace(
+        query=AsyncMock(), status=SimpleNamespace(outdoor_air=-2)
+    )
+    await c.async_refresh()
+    first = update.native_value
+    assert first == c.session.last_poll == dt_util.utcnow()
+    assert c.controller.connection.connection_status is ConnectionStatus.DISCONNECTED
+    assert source.native_value == "Local adapter"
+    freezer.tick(3600)
+    device.state["temperatures"] = TemperaturesStatus(23, 0)
+    device.failure = "partial"
+    await c.async_refresh()
+    assert c.session.stale and update.native_value == first
+    assert (indoor.native_value, outdoor.native_value, probe.native_value) == (22, 16, -2)
+    assert source.native_value == "Local adapter"
+    device.failure = None
+    c.thermistors.query.side_effect = TimeoutError
+    await c.async_refresh()
+    assert update.native_value == first
+    assert probe.native_value == -2
+    c.thermistors.query.side_effect = None
+    c.thermistors.status.outdoor_air = 3
+    await c.async_refresh()
+    assert (indoor.native_value, outdoor.native_value, probe.native_value) == (23, 0, 3)
+    assert update.native_value == dt_util.utcnow() > first
 
 
 async def test_first_poll_and_recovery(setup_device, caplog):
@@ -402,6 +451,7 @@ async def test_actions_read_fresh_registers_and_share_a_session(setup_device):
     await MadokaResetFilterButton(c).async_press()
     assert not c.data["clean_filter_indicator"]["clean_filter_indicator"]
     await c.async_refresh()
+    assert c.last_full_update == c.session.last_poll
     assert not c.session.stale and c._boost_unsub is None
     with pytest.raises(ServiceValidationError):
         await climate.async_set_temperature(temperature=99)
@@ -849,6 +899,7 @@ async def test_change_only_moves_timer_after_full_poll(
         assert climate.hvac_mode == HVACMode.COOL
         assert c.data["power_state"]["turn_on"]
         assert (c.session.last_poll > first) == poll
+        assert MadokaLastUpdateSensor(c).native_value == c.session.last_poll
         assert device.events.count("poll") == 1 + int(poll)
         freezer.tick(27)
         async_fire_time_changed(hass)

@@ -71,6 +71,7 @@ async def async_setup_entry(
                 MadokaThermistorSensor(coordinator, key) for key in THERMISTOR_SENSORS
             )
         entities.append(MadokaRssiSensor(coordinator))
+        entities.append(MadokaLastUpdateSensor(coordinator))
         entities.append(MadokaManualChangeSensor(coordinator))
         entities.append(MadokaRuntimeSensor(coordinator))
         if energy_enabled:
@@ -119,12 +120,31 @@ class MadokaLinkSensor(MadokaEntity, SensorEntity):
         return True
 
 
+class MadokaLastUpdateSensor(MadokaLinkSensor):
+    """Time of the last complete, confirmed device poll."""
+
+    _attr_translation_key = "last_update"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    def __init__(self, coordinator: MadokaCoordinator) -> None:
+        super().__init__(coordinator, "last_update")
+
+    @property
+    def native_value(self) -> datetime | None:
+        return self.coordinator.last_full_update
+
+
 class MadokaTemperatureSensor(MadokaEntity, SensorEntity):
     """Base representation of a Madoka temperature sensor."""
 
     _attr_device_class = SensorDeviceClass.TEMPERATURE
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+
+    @property
+    def available(self) -> bool:
+        """A previous measurement remains readable when the link is down."""
+        return self.native_value is not None or super().available
 
 
 class MadokaThermistorSensor(MadokaTemperatureSensor):
@@ -144,12 +164,8 @@ class MadokaThermistorSensor(MadokaTemperatureSensor):
 
     @property
     def native_value(self) -> int | None:
-        """Return the reading, None when not fitted, not read yet or too old."""
-        status = self.coordinator.thermistor_status
-        if status is None:
-            return None
-        value: int | None = getattr(status, self._attribute)
-        return value
+        """Return the last confirmed reading for this probe, if fitted."""
+        return self.coordinator.last_thermistors.get(self._attribute)
 
 
 @dataclass(frozen=True)
@@ -209,9 +225,7 @@ class MadokaIndoorSensor(MadokaTemperatureSensor):
     @property
     def native_value(self) -> float | None:
         """Return the indoor temperature."""
-        if self.controller.temperatures.status is None:
-            return None
-        return self.controller.temperatures.status.indoor
+        return self.coordinator.last_temperatures.get("indoor")
 
 
 class MadokaOutdoorSensor(MadokaTemperatureSensor):
@@ -225,9 +239,7 @@ class MadokaOutdoorSensor(MadokaTemperatureSensor):
     @property
     def native_value(self) -> float | None:
         """Return the outdoor temperature."""
-        if self.controller.temperatures.status is None:
-            return None
-        return self.controller.temperatures.status.outdoor
+        return self.coordinator.last_temperatures.get("outdoor")
 
 
 class MadokaErrorCodeSensor(MadokaEntity, SensorEntity):
@@ -245,20 +257,22 @@ class MadokaErrorCodeSensor(MadokaEntity, SensorEntity):
         super().__init__(coordinator, "error_code")
 
     @property
+    def available(self) -> bool:
+        return bool(self.coordinator.last_unit_status) or super().available
+
+    @property
     def native_value(self) -> str | None:
         """Return the code of the fault in progress."""
-        if self.controller.unit_status.status is None:
-            return None
-        code: str | None = self.controller.unit_status.status.error_code
+        code: str | None = self.coordinator.last_unit_status.get("error_code")
         return code
 
     @property
     def extra_state_attributes(self) -> dict[str, str | None] | None:
         """Return the last code the system recorded, even if cleared."""
-        if self.controller.unit_status.status is None:
+        status = self.coordinator.last_unit_status
+        if not status:
             return None
-        last: str | None = self.controller.unit_status.status.last_error_code
-        return {"last_error_code": last}
+        return {"last_error_code": status.get("last_error_code")}
 
 
 class MadokaRssiSensor(MadokaLinkSensor):
@@ -287,10 +301,9 @@ class MadokaRssiSensor(MadokaLinkSensor):
 class MadokaConnectionSourceSensor(MadokaLinkSensor):
     """Which BLE path (ESPHome proxy or local adapter) serves the thermostat.
 
-    While connected, reports the live connection's source scanner; otherwise
-    falls back to the persisted preferred source (the proxy that last
-    authenticated, primed for the next reconnect). Useful in multi-proxy
-    homes to see which proxy each thermostat is bonded through.
+    While connected, reports the live connection's source scanner. Between
+    sessions it remembers that path. At startup it falls back to the preferred
+    proxy saved after the last authenticated session.
 
     Enabled by default: a bond belongs to ONE proxy, so "which proxy" is half
     of every pairing diagnosis, and an entity the user has to go and enable
@@ -318,6 +331,8 @@ class MadokaConnectionSourceSensor(MadokaLinkSensor):
             # is what is left when the backend named no path at all, which under
             # the HA wrapper is the local adapter.
             return self._display_name(source) if source else "Local adapter"
+        if last := self.coordinator.last_connection_source:
+            return self._display_name(last) if last != "Local adapter" else last
         entry = self.coordinator.config_entry
         preferred = entry.data.get(CONF_PREFERRED_SOURCE) if entry else None
         return self._display_name(preferred) if preferred else None
@@ -326,9 +341,7 @@ class MadokaConnectionSourceSensor(MadokaLinkSensor):
 class MadokaConnectionStatusSensor(MadokaLinkSensor):
     """Why the thermostat is (not) reachable, in one always-readable state.
 
-    Every other signal in the integration collapses to "unavailable" when the
-    link is down, which is precisely when the user needs to know WHICH failure
-    they are looking at: a thermostat out of range and a thermostat whose bond
+    A thermostat out of range and a thermostat whose bond
     was refused look identical on the dashboard but need opposite remedies
     (move a proxy / stand at the device and re-pair). This is that
     distinction, without opening the logs.

@@ -141,7 +141,23 @@ Use the translated labels in the UI or these raw states in automations.
 | `connection_error` | Communication, readback or cleanup failed. Check `last_error`. |
 | `authentication_error` | Pairing was refused, stalled or suspended. Check Repairs and the existing bond before using Reconnect. |
 
-Attributes include `connection_mode`, `last_poll` (pending/success/failed)
+### Last update and retained readings
+
+The **Last update** diagnostic sensor shows the date and time of the last
+complete device poll, even when detailed connection diagnostics are off.
+It advances after a full read, including a verified full read after a command.
+Opening or closing Bluetooth, checking only the changed settings, skipping a
+poll or missing a previously reported feature leaves the timestamp unchanged.
+Optional energy and thermistor probes count when due.
+
+Indoor and outdoor temperatures, enabled thermistors, unit fault indicators
+and the last connection source retain their last confirmed values between
+sessions. A new reading can clear an active fault. Connection status and
+signal strength still reflect the link and Home Assistant's Bluetooth tracker.
+These readings and the timestamp are kept in memory per device. After a reload
+or restart, wait for the first successful poll.
+
+The connection status attributes include `connection_mode`, `last_poll` (pending/success/failed)
 and `data_stale`. Detailed mode adds `last_successful_poll` (UTC),
 `consecutive_failed_polls` and `last_error` in both connection modes.
 A full verified command read counts as a successful poll.

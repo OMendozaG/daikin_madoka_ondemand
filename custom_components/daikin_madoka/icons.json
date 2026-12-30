@@ -1,6 +1,9 @@
 {
   "entity": {
     "sensor": {
+      "last_update": {
+        "default": "mdi:clock-check-outline"
+      },
       "last_manual_change": {
         "default": "mdi:gesture-tap"
       },

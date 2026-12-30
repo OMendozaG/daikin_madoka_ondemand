@@ -76,7 +76,7 @@ async def test_link_sensors_stay_available_while_the_poll_fails(
     assert by_id[f"{MAC}_rssi"].available is True
     assert by_id[f"{MAC}_connection_source"].available is True
     assert by_id[f"{MAC}_connection_status"].available is True
-    # ...unlike the sensors that really do need the device to answer.
+    # No confirmed temperature exists until the first successful read.
     assert by_id[f"{MAC}_indoor_temperature"].available is False
 
 

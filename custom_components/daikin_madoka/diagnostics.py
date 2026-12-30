@@ -123,6 +123,10 @@ async def async_get_config_entry_diagnostics(
                 for feature, feature_status in (coordinator.data or {}).items()
             },
             "last_update_success": coordinator.last_update_success,
+            "last_full_update": (
+                coordinator.last_full_update.isoformat()
+                if coordinator.last_full_update else None
+            ),
             "fail_count": coordinator.fail_count,
             "update_interval_seconds": (
                 coordinator.update_interval.total_seconds()

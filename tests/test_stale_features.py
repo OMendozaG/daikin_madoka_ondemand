@@ -7,8 +7,8 @@ entities at the last value it ever reported, displayed as current and
 "available", for as long as the rest of the thermostat kept talking.
 
 After FEATURE_MISS_LIMIT consecutive polls without an answer, the feature is
-dropped: its status goes to None, so every entity reading it shows unknown,
-and it leaves coordinator.data. The next answer brings it back.
+dropped from the live controller and coordinator.data. The next answer
+brings it back. Measurement sensors retain a separate last confirmed value.
 """
 
 from types import SimpleNamespace
@@ -26,6 +26,10 @@ from custom_components.daikin_madoka.const import CONF_MAC, DOMAIN
 from custom_components.daikin_madoka.coordinator import (
     FEATURE_MISS_LIMIT,
     MadokaCoordinator,
+)
+from custom_components.daikin_madoka.sensor import (
+    MadokaIndoorSensor,
+    MadokaLastUpdateSensor,
 )
 
 MAC = "D0:CF:13:0F:11:F6"
@@ -104,6 +108,31 @@ async def test_a_feature_that_stops_answering_goes_unknown(
     _answer(controller.temperatures, "back")
     await _poll(coordinator)
     assert coordinator.data["temperatures"] == {"value": "back"}
+
+
+async def test_persistent_missed_replies_do_not_advance_last_update(hass, freezer):
+    controller = _controller()
+    coordinator = _coordinator(hass, controller)
+    indoor = MadokaIndoorSensor(coordinator)
+    update = MadokaLastUpdateSensor(coordinator)
+
+    async def read_temperature():
+        controller.temperatures.status = SimpleNamespace(indoor=20, outdoor=9)
+
+    controller.temperatures.query = read_temperature
+    await _poll(coordinator)
+    first = update.native_value
+    assert first is not None
+    _fail(controller.temperatures)
+    freezer.tick(60)
+    for _ in range(FEATURE_MISS_LIMIT + 1):
+        await _poll(coordinator)
+        assert update.native_value == first
+        assert indoor.native_value == 20
+    assert controller.temperatures.status is None
+    controller.temperatures.query = read_temperature
+    await _poll(coordinator)
+    assert update.native_value > first
 
 
 async def test_an_intermittent_feature_is_never_dropped(hass: HomeAssistant) -> None:

@@ -127,6 +127,9 @@
       }
     },
     "sensor": {
+      "last_update": {
+        "name": "Last update"
+      },
       "last_manual_change": {
         "name": "Manually operated"
       },
