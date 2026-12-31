@@ -803,6 +803,23 @@ Things that are expected behaviour rather than defects, and open gaps worth
 knowing about before you open an issue. Connection and pairing problems have
 their own walkthrough above — see [When a thermostat stops connecting](#when-a-thermostat-stops-connecting).
 
+### Why the temperature slider can show a narrower range
+
+The card uses the climate entity's `min_temp` and `max_temp`. The integration
+falls back to 16–32 °C when the controller supplies no limits. With a single
+setpoint, a command writes both the cooling and heating targets. Each must
+fit its own limits and respect the minimum gap. For example, a cooling range
+of 20–32 °C and a heating range of 16–24 °C with a zero gap leave 20–24 °C
+for a shared target.
+
+If the wall controller accepts a wider range, compare the same operating mode
+after a full poll. Check the climate entity's `min_temp` and `max_temp` in
+Home Assistant, then look at `devices.device_0.status.set_point` in the
+integration diagnostics for the affected device. Check `range_enabled`,
+`min_differential`, `cooling_lowerlimit`, `cooling_upperlimit`,
+`heating_lowerlimit` and `heating_upperlimit`. Share just those six values
+and the mode when reporting a discrepancy.
+
 ### Only the European BRC1H is validated
 
 Everything here is confirmed against a BRC1H. Other regional variants are **not

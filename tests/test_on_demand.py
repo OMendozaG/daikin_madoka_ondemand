@@ -296,6 +296,43 @@ async def test_manual_sensor_restores_after_reload(hass, mock_bluetooth, mode):
         assert await hass.config_entries.async_unload(entry.entry_id)
 
 
+@pytest.mark.parametrize("mode", [OperationModeEnum.HEAT, OperationModeEnum.COOL])
+@pytest.mark.parametrize("reported_limits", [False, True])
+async def test_full_temperature_range_with_matching_or_missing_limits(
+    setup_device, mode, reported_limits
+):
+    """Both ends of a 16–32 °C range survive an independent readback."""
+    device, c, climate = setup_device
+    device.state["operation_mode"] = OperationModeStatus(mode)
+    if reported_limits:
+        settings = device.state["set_point"]
+        settings.cooling_lowerlimit = settings.heating_lowerlimit = 16
+        settings.cooling_upperlimit = settings.heating_upperlimit = 32
+    await c.async_refresh()
+    assert (climate.min_temp, climate.max_temp) == (16, 32)
+    for target in (16, 32):
+        await climate.async_set_temperature(temperature=target)
+        assert climate.native_target_temperature == target
+        assert c.data["set_point"]["cooling_set_point"] == target
+        assert c.data["set_point"]["heating_set_point"] == target
+
+
+async def test_single_setpoint_uses_the_overlap_of_device_limits(setup_device):
+    """A narrow overlap can produce 20–24 °C even with a 16–32 °C envelope."""
+    device, c, climate = setup_device
+    settings = device.state["set_point"]
+    settings.cooling_lowerlimit, settings.cooling_upperlimit = 20, 32
+    settings.heating_lowerlimit, settings.heating_upperlimit = 16, 24
+    await c.async_refresh()
+    assert (climate.min_temp, climate.max_temp) == (20, 24)
+    settings.range_enabled = 1
+    await c.async_refresh()
+    assert (climate.min_temp, climate.max_temp) == (20, 32)
+    device.state["operation_mode"] = OperationModeStatus(OperationModeEnum.HEAT)
+    await c.async_refresh()
+    assert (climate.min_temp, climate.max_temp) == (16, 24)
+
+
 async def test_post_write_read_includes_device_adjustments(setup_device):
     """The device can adjust a second setting when a mode is applied."""
     device, c, climate = setup_device
