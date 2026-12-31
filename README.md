@@ -803,14 +803,17 @@ Things that are expected behaviour rather than defects, and open gaps worth
 knowing about before you open an issue. Connection and pairing problems have
 their own walkthrough above — see [When a thermostat stops connecting](#when-a-thermostat-stops-connecting).
 
-### Why the temperature slider can show a narrower range
+### Temperature limits
 
-The card uses the climate entity's `min_temp` and `max_temp`. The integration
-falls back to 16–32 °C when the controller supplies no limits. With a single
-setpoint, a command writes both the cooling and heating targets. Each must
-fit its own limits and respect the minimum gap. For example, a cooling range
-of 20–32 °C and a heating range of 16–24 °C with a zero gap leave 20–24 °C
-for a shared target.
+When the setpoint range is disabled (`range_enabled = 0`), Home Assistant
+uses **16–32 °C** for both the slider and temperature commands. Madoka can
+still report saved limits such as 20–24 °C. These values stay on the
+controller and take effect again when you enable the range.
+
+With the range enabled, the slider follows the heating or cooling limits for
+the current mode. In Auto, each target has its own limits and the pair must
+respect the minimum gap. After changing the setting in Madoka Assistant,
+allow a full poll to refresh the limits in Home Assistant.
 
 If the wall controller accepts a wider range, compare the same operating mode
 after a full poll. Check the climate entity's `min_temp` and `max_temp` in

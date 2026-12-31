@@ -505,34 +505,17 @@ _LIMITS = {
 }
 
 
-@pytest.mark.parametrize(
-    ("mode", "differential", "expected"),
-    [
-        # COOL writes cooling = target and heating = target - differential,
-        # so both registers bound the target.
-        (OperationModeEnum.COOL, 0, (18, 26)),
-        (OperationModeEnum.COOL, 1, (18, 27)),
-        # HEAT writes heating = target and cooling = target + differential.
-        (OperationModeEnum.HEAT, 0, (18, 26)),
-        (OperationModeEnum.HEAT, 1, (17, 26)),
-        # AUTO, DRY and FAN take the COOL arithmetic on a single-setpoint unit.
-        (OperationModeEnum.AUTO, 1, (18, 27)),
-        (OperationModeEnum.DRY, 0, (18, 26)),
-    ],
-)
-async def test_min_max_on_single_setpoint_unit_keep_both_registers_valid(
+@pytest.mark.parametrize("mode", [
+    OperationModeEnum.COOL, OperationModeEnum.HEAT, OperationModeEnum.AUTO,
+    OperationModeEnum.DRY, OperationModeEnum.FAN,
+])
+@pytest.mark.parametrize("differential", [0, 1])
+async def test_disabled_range_ignores_saved_limits(
     hass: HomeAssistant,
     mode: OperationModeEnum,
     differential: int,
-    expected: tuple[int, int],
 ) -> None:
-    """Both registers are written, so neither may leave its own range.
-
-    Taking min/max over both registers let HA accept a target under the
-    cooling lower limit in COOL, and at the edges the companion register
-    (target -/+ differential) fell outside its range: the unit then drops
-    the whole pair without a word.
-    """
+    """Stored limits must not shrink or expand the default slider."""
     controller = _mock_controller()
     controller.operation_mode.status = SimpleNamespace(operation_mode=mode)
     controller.set_point.status = _set_point_status(
@@ -540,7 +523,11 @@ async def test_min_max_on_single_setpoint_unit_keep_both_registers_valid(
     )
     entity = _entity(hass, controller)
 
-    assert (entity.min_temp, entity.max_temp) == expected
+    assert (entity.min_temp, entity.max_temp) == (16, 32)
+    for invalid in (15, 33):
+        with pytest.raises(ServiceValidationError):
+            await entity.async_set_temperature(temperature=invalid)
+    controller.set_point.update.assert_not_awaited()
 
 
 @pytest.mark.parametrize(

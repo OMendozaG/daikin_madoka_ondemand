@@ -328,9 +328,11 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
         self,
         set_point: SetPointStatus | None = None,
     ) -> tuple[int | None, int | None, int | None, int | None]:
-        """Cooling low/high, heating low/high; None where not reported (0)."""
+        """Return active cooling and heating limits, ignoring stored presets."""
         set_point = set_point or self._set_point
-        if set_point is None:
+        # Madoka keeps the configured limits in its reply when the range is
+        # disabled. Preserve those fields for BLE writes, but ignore them here.
+        if set_point is None or not set_point.range_enabled:
             return None, None, None, None
         return (
             set_point.cooling_lowerlimit or None,
@@ -342,53 +344,24 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
     def _mode_limits(
         self, mode: OperationModeEnum | None, set_point: SetPointStatus | None = None
     ) -> tuple[float, float]:
-        """Range a single target may take in mode without losing the write.
-
-        It mirrors the pair async_set_temperature builds: every register that
-        write moves has to stay inside its own limits, the companion one
-        (target -/+ min_differential) included, or the unit drops the pair.
-        A limit the device does not report bounds nothing, so the fallback
-        MIN_TEMP/MAX_TEMP is never shrunk by the differential.
-        """
+        """Use the same active limits for the HA slider and write validation."""
         set_point = set_point or self._set_point
-        if set_point is None:
+        if set_point is None or not set_point.range_enabled:
             return MIN_TEMP, MAX_TEMP
         cool_low, cool_high, heat_low, heat_high = self._register_limits(set_point)
-        gap = set_point.min_differential or 0
-
-        def shifted(limit: int | None, delta: int) -> int | None:
-            return None if limit is None else limit + delta
-
-        lows: list[int | None]
-        highs: list[int | None]
-        if set_point.range_enabled:
-            if mode == OperationModeEnum.HEAT:
-                lows, highs = [heat_low], [heat_high]
-            elif mode == OperationModeEnum.COOL:
-                lows, highs = [cool_low], [cool_high]
-            elif mode == OperationModeEnum.AUTO:
-                # The two range handles ride different registers; each one is
-                # checked against its own limits in async_set_temperature.
-                lows, highs = [cool_low, heat_low], [cool_high, heat_high]
-                return (
-                    min((v for v in lows if v is not None), default=MIN_TEMP),
-                    max((v for v in highs if v is not None), default=MAX_TEMP),
-                )
-            else:
-                # DRY/FAN: cooling = target, heating may drop to target - gap.
-                lows, highs = [cool_low, shifted(heat_low, gap)], [cool_high]
-        elif mode == OperationModeEnum.HEAT:
-            # heating = target, cooling = target + gap.
-            lows = [heat_low, shifted(cool_low, -gap)]
-            highs = [heat_high, shifted(cool_high, -gap)]
-        else:
-            # cooling = target, heating = target - gap.
-            lows = [cool_low, shifted(heat_low, gap)]
-            highs = [cool_high, shifted(heat_high, gap)]
-        return (
-            max((v for v in lows if v is not None), default=MIN_TEMP),
-            min((v for v in highs if v is not None), default=MAX_TEMP),
-        )
+        if mode == OperationModeEnum.HEAT:
+            return heat_low or MIN_TEMP, heat_high or MAX_TEMP
+        if mode == OperationModeEnum.AUTO:
+            # Each handle is checked separately when writing the pair.
+            return (
+                min((v for v in (cool_low, heat_low) if v is not None), default=MIN_TEMP),
+                max((v for v in (cool_high, heat_high) if v is not None), default=MAX_TEMP),
+            )
+        if mode != OperationModeEnum.COOL and heat_low is not None:
+            # DRY/FAN may pull heating down to the target minus the gap.
+            lower = heat_low + (set_point.min_differential or 0)
+            cool_low = max(cool_low, lower) if cool_low is not None else lower
+        return cool_low or MIN_TEMP, cool_high or MAX_TEMP
 
     @property
     def min_temp(self) -> float:
