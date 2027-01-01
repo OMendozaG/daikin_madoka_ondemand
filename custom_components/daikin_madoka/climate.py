@@ -225,7 +225,8 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
         session = self.coordinator.session
         attrs = {
             "madoka_sync_on_open": self.coordinator.sync_on_open,
-            "last_manual_change": self.coordinator.last_manual_change,
+            "last_manual_control": self.coordinator.last_manual_control,
+            "last_external_manual_control": self.coordinator.last_external_manual_control,
         }
         if session is not None:
             attrs.update(data_stale=session.stale, command_pending=bool(self._pending))
@@ -398,6 +399,7 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
         """
         if self._is_ventilation:
             return
+        manual = self._manual_control
         session = self.coordinator.session
         if session is not None:
             preceding = self._requested(ATTR_HVAC_MODE)
@@ -421,13 +423,13 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
 
             with self._preview(kwargs):
                 await session.command(
-                    "set target temperature", prepare, read_setpoint=True
+                    "set target temperature", prepare, manual=manual, read_setpoint=True
                 )
             return
         writes = self._temperature_writes(self.controller, kwargs)
         if len(writes) > 1:
-            await self._async_execute("set HVAC mode", *writes[:-1])
-        await self._async_execute("set target temperature", writes[-1])
+            await self._async_execute("set HVAC mode", *writes[:-1], manual=manual)
+        await self._async_execute("set target temperature", writes[-1], manual=manual)
 
     def _temperature_writes(
         self, controller: Controller, kwargs: dict[str, Any]

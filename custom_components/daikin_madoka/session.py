@@ -389,7 +389,7 @@ class DemandSession:
         return data, keys
 
     async def command(
-        self, action: str, prepare: Prepare, *, read_setpoint: bool = False
+        self, action: str, prepare: Prepare, *, manual: bool, read_setpoint: bool = False
     ) -> None:
         """Build from fresh registers, send once and check an independent read."""
         c = self.coordinator
@@ -414,7 +414,7 @@ class DemandSession:
                         stage = "write"
                         for key, status in writes:
                             await getattr(controller, key).update(status)
-                            c.note_write(key, status)
+                            c.note_write(key, status, manual=manual)
                         stage = "verification"
                         if (
                             controller.connection.connection_status

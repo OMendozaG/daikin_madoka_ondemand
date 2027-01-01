@@ -4,8 +4,11 @@
       "last_update": {
         "default": "mdi:clock-check-outline"
       },
-      "last_manual_change": {
+      "last_manual_control": {
         "default": "mdi:gesture-tap"
+      },
+      "last_external_manual_control": {
+        "default": "mdi:remote"
       },
       "indoor_temperature": {
         "default": "mdi:home-thermometer"

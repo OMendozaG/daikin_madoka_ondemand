@@ -130,8 +130,11 @@
       "last_update": {
         "name": "Dernière mise à jour"
       },
-      "last_manual_change": {
-        "name": "Commande manuelle"
+      "last_manual_control": {
+        "name": "Dernière commande manuelle"
+      },
+      "last_external_manual_control": {
+        "name": "Dernière commande manuelle externe"
       },
       "indoor_temperature": {
         "name": "Température intérieure"

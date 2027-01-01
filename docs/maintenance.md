@@ -48,11 +48,12 @@
 
 ## Last verified upstream review
 
-2026-12-31 00:26 UTC. Stable integration `v3.16.3` at `2c27f90`
-(GitHub releases API, gh unavailable). Upstream main passed CI and Validate.
-PR #199 merged and its branch was removed. Review the climate argument
-change separately before HA 2027.1. Integration and library heads unchanged
-since December 30 at 02:23 UTC. No upstream change affects setpoint limits.
+2027-01-01 03:22 UTC. Stable integration `v3.16.3` at `2c27f90`
+(GitHub releases API, gh unavailable). Integration and library heads are
+unchanged since December 31. Upstream CI and Validate passed. The open
+ESPHome PR #193 and pymadoka status ring PR #29 do not affect manual control
+tracking. No backports selected. Review the climate argument change in #199
+separately for HA 2027.1. Test the two timestamps on hardware in both modes.
 Keep branch installs working
 without `zip_release` in hacs.json. When only pre-releases exist, Marketplace
 can select main and would request a nonexistent release asset for that branch.

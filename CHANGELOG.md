@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.16.3b5 — On-demand preview (2027-01-01)
+
+- Add **Last manual control** and **Last external manual control** in both
+  connection modes. The sensors and climate attributes use English keys
+  in every language. They replace the preview's `last_manual_change`.
+- Track direct Home Assistant user adjustments only after readback. External
+  changes update both timestamps. Automation commands update neither.
+- Keep confirmed diagnostics between BLE sessions and timestamp the last
+  complete poll. Use 16–32 °C for controls when setpoint limits are disabled.
+
 ## 3.16.3b4 — On-demand preview (2026-12-29)
 
 - Keep the connection sensor quiet during healthy automatic polls. Report

@@ -73,6 +73,7 @@ async def async_setup_entry(
         entities.append(MadokaRssiSensor(coordinator))
         entities.append(MadokaLastUpdateSensor(coordinator))
         entities.append(MadokaManualChangeSensor(coordinator))
+        entities.append(MadokaManualChangeSensor(coordinator, external=True))
         entities.append(MadokaRuntimeSensor(coordinator))
         if energy_enabled:
             entities.extend(
@@ -449,25 +450,35 @@ class MadokaConnectionStatusSensor(MadokaLinkSensor):
 
 
 class MadokaManualChangeSensor(MadokaEntity, RestoreSensor):
-    """Last time a read detected a setting changed outside this integration."""
+    """Last confirmed manual adjustment, optionally limited to external changes."""
 
-    _attr_translation_key = "last_manual_change"
     _attr_device_class = SensorDeviceClass.TIMESTAMP
 
-    def __init__(self, coordinator: MadokaCoordinator) -> None:
-        super().__init__(coordinator, "last_manual_change")
+    def __init__(self, coordinator: MadokaCoordinator, *, external: bool = False) -> None:
+        key = "last_external_manual_control" if external else "last_manual_control"
+        super().__init__(coordinator, key)
+        self._attr_translation_key = key
+        self._external = external
+
+    @property
+    def suggested_object_id(self) -> str | None:
+        """Keep the entity ID suffix independent of the display language."""
+        return self._attr_translation_key
 
     async def async_added_to_hass(self) -> None:
         """Restore only the timestamp. The first read establishes the baseline."""
         await super().async_added_to_hass()
         last = await self.async_get_last_sensor_data()
         if (
-            self.coordinator.last_manual_change is None
+            self.native_value is None
             and last is not None
             and isinstance(last.native_value, datetime)
             and last.native_value.tzinfo is not None
         ):
-            self.coordinator.last_manual_change = last.native_value
+            if self._external:
+                self.coordinator.last_external_manual_control = last.native_value
+            else:
+                self.coordinator.last_manual_control = last.native_value
             self.coordinator.async_update_listeners()
 
     @property
@@ -478,7 +489,9 @@ class MadokaManualChangeSensor(MadokaEntity, RestoreSensor):
     @property
     def native_value(self) -> datetime | None:
         """Return the detection time, unknown until the first change."""
-        return self.coordinator.last_manual_change
+        if self._external:
+            return self.coordinator.last_external_manual_control
+        return self.coordinator.last_manual_control
 
 
 class MadokaRuntimeSensor(MadokaEntity, RestoreSensor):

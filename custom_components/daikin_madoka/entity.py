@@ -36,10 +36,20 @@ class MadokaEntity(CoordinatorEntity[MadokaCoordinator]):
         """Return device registry information."""
         return self.coordinator.device_info
 
-    async def _async_execute(self, action: str, *writes: Write) -> None:
+    @property
+    def _manual_control(self) -> bool:
+        """Only direct user service calls count as manual in Home Assistant."""
+        context = self._context
+        return bool(context and context.user_id and context.parent_id is None)
+
+    async def _async_execute(
+        self, action: str, *writes: Write, manual: bool | None = None
+    ) -> None:
         """Execute all writes for this action in the same session."""
+        if manual is None:
+            manual = self._manual_control
         if self.coordinator.session is not None:
-            await self.coordinator.session.command(action, lambda _: writes)
+            await self.coordinator.session.command(action, lambda _: writes, manual=manual)
             return
         try:
             for key, status in writes:
@@ -50,7 +60,7 @@ class MadokaEntity(CoordinatorEntity[MadokaCoordinator]):
                 # the last read until the boost gets the device's actual value.
                 if feature.status is status:
                     feature.status = previous
-                self.coordinator.note_write(key, status)
+                self.coordinator.note_write(key, status, manual=manual)
         except (ConnectionAbortedError, ConnectionException, TimeoutError) as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,

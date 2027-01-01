@@ -31,8 +31,9 @@ from homeassistant.components.climate.const import (
     FAN_MEDIUM,
 )
 from homeassistant.const import ATTR_TEMPERATURE
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.util import dt as dt_util
 
 from custom_components.daikin_madoka.climate import (
     DAIKIN_TO_HA_MODE,
@@ -1088,4 +1089,22 @@ async def test_persistent_write_waits_for_the_confirming_poll(
     coordinator.async_update_listeners.assert_not_called()
     coordinator.async_boost.assert_awaited_once()
     assert entity.hvac_mode == HVACMode.COOL
-    assert coordinator.last_manual_change is None
+    assert coordinator.last_manual_control is None
+
+
+@pytest.mark.parametrize("manual", [False, True])
+async def test_persistent_delayed_confirmation(hass: HomeAssistant, manual: bool) -> None:
+    """The second boost can confirm a local command after a stale first read."""
+    entity = _entity(hass, _mock_controller())
+    coordinator = entity.coordinator
+    if manual:
+        entity.async_set_context(Context(user_id="user"))
+    on = {"power_state": {"turn_on": True}}
+    coordinator.observe_settings(on, dt_util.utcnow())
+    await entity.async_turn_off()
+    coordinator.observe_settings(on, dt_util.utcnow())
+    assert coordinator.last_manual_control is None
+    confirmed = dt_util.utcnow()
+    coordinator.observe_settings({"power_state": {"turn_on": False}}, confirmed)
+    assert coordinator.last_external_manual_control is None
+    assert coordinator.last_manual_control == (confirmed if manual else None)

@@ -4,7 +4,7 @@
 [![Validate](https://github.com/OMendozaG/home-asistant-daikin_madoka/actions/workflows/validate.yml/badge.svg)](https://github.com/OMendozaG/home-asistant-daikin_madoka/actions/workflows/validate.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Hardware testing preview [v3.16.3b4](https://github.com/OMendozaG/home-asistant-daikin_madoka/releases/tag/v3.16.3b4)** · [Guía de instalación y pruebas en español](docs/pruebas-es.md)
+**Hardware testing preview [v3.16.3b5](https://github.com/OMendozaG/home-asistant-daikin_madoka/releases/tag/v3.16.3b5)** · [Installation and testing guide in Spanish](docs/pruebas-es.md)
 
 Fork of [dasimon135/daikin_madoka](https://github.com/dasimon135/daikin_madoka).
 A BRC1H accepts one Bluetooth client. The new **On-demand connection**
@@ -22,11 +22,11 @@ Home Assistant and reload the dashboard in the browser.
 **Switching from the original Daikin Madoka?** Keep the configured integration, its device,
 entity IDs, automations and Bluetooth keys. Make a full Home Assistant backup,
 pause automatic updates for the original package and pause climate automations.
-Download [daikin_madoka.zip](https://github.com/OMendozaG/home-asistant-daikin_madoka/releases/download/v3.16.3b4/daikin_madoka.zip).
+Download [daikin_madoka.zip](https://github.com/OMendozaG/home-asistant-daikin_madoka/releases/download/v3.16.3b5/daikin_madoka.zip).
 Move the old `/config/custom_components/daikin_madoka` folder **outside**
 `custom_components`, then extract the ZIP into a fresh folder at the same path.
 Check that `/config/custom_components/daikin_madoka/manifest.json` contains
-`3.16.3b4`. Restart Home Assistant. To roll back, select persistent mode, restore
+`3.16.3b5`. Restart Home Assistant. To roll back, select persistent mode, restore
 the saved folder and restart, or restore your full backup. A store update of
 the original can overwrite a manual installation.
 
@@ -36,14 +36,14 @@ the original can overwrite a manual installation.
   (Core 2026.11+): Settings → Marketplace → Add from link. Connect GitHub
   if asked. Enter `https://github.com/OMendozaG/home-asistant-daikin_madoka`,
   select Add and open the repository. Use ⋮ → Install another version →
-  `v3.16.3b4`. If only `main` is available, it installs from the current
+  `v3.16.3b5`. If only `main` is available, it installs from the current
   component directory and can change between releases. For the exact preview
   use the ZIP above. A 404 for `releases/download/main/daikin_madoka.zip`
   indicates old repository metadata.
 - [HACS](https://www.hacs.xyz/docs/faq/custom_repositories/) on earlier systems:
   HACS → ⋮ → Custom repositories. Paste the same URL, choose Integration
   and add it. Open the fork, enable beta versions if needed, select
-  `v3.16.3b4` and download. Restart HA and follow [Setup](#setup).
+  `v3.16.3b5` and download. Restart HA and follow [Setup](#setup).
 - This is a custom repository, outside the general catalog. The domain
   `daikin_madoka` deliberately stays unchanged. Two repositories cannot
   own it in [Marketplace](https://contributors.home-assistant.io/marketplace/).
@@ -98,26 +98,35 @@ verification restores the last confirmed display and marks the data stale.
 Automations that need confirmed values should check both `command_pending`
 and `data_stale` before acting.
 
-## Last manual change
+## Manual control timestamps
 
-The **Manually operated** timestamp sensor and the climate attribute
-`last_manual_change` show when this integration last detected an external
-change to power, operating mode, target temperature or fan speed. Both
-connection modes track the heating and cooling settings separately, even
-when the unit is off. Room temperature, runtime and display settings do
-not affect the timestamp.
+Each thermostat provides two sensors and matching climate attributes.
 
-The first successful read establishes a baseline. Each confirmed change
-updates it, including changes made through this integration. A full read
-confirming a local change also captures adjustments the unit makes alongside
-it. With partial verification, only newly read settings are updated.
-Failed polls leave the timestamp and baseline intact.
+| Sensor and ID suffix | When the timestamp advances |
+| --- | --- |
+| **Last manual control** (`last_manual_control`) | A user changes a setting directly in Home Assistant or the integration detects an external change. |
+| **Last external manual control** (`last_external_manual_control`) | A setting changes outside this integration, for example on the wall controller or in the manufacturer's app. |
 
-The sensor is unknown until the first external change. It restores its last
-timestamp on reload or restart and starts comparisons from a fresh reading.
-The time is when Home Assistant noticed the difference. A wall control, an
-app and a device schedule can look identical. Changes reversed between
-reads cannot be detected. No extra Bluetooth reads are needed.
+Both sensors use English ID suffixes in every language. Only their labels
+are translated. A Home Assistant call counts as manual when it has a user
+ID and no parent context. Automations and calls without a user leave both
+timestamps unchanged. Only a confirmed difference counts. The first reading
+sets a baseline and each timestamp stays unknown until its first change.
+Both timestamps survive reloads and restarts.
+
+```jinja
+{{ state_attr('climate.madoka', 'last_manual_control') }}
+{{ state_attr('climate.madoka', 'last_external_manual_control') }}
+```
+
+Both connection modes track power, mode, heating and cooling targets and
+fan speeds. Room temperature, runtime and display settings are ignored.
+A read confirming a local command also absorbs any settings the unit
+adjusts alongside it. Partial verification updates only the fields read.
+
+The time records when Home Assistant detected the change. A device schedule
+can look like a manual adjustment. A change reversed between polls can go
+undetected. No extra Bluetooth reads are needed.
 
 ## On-demand diagnostics and error handling
 
@@ -126,7 +135,7 @@ The existing **Connection status** sensor remains readable when the link is down
 Successful routine polls leave this sensor alone. Commands and Reconnect
 update `last_action_result` (success, failed or cancelled) and `last_action_at`
 once at completion. A failed poll and subsequent recovery remain visible.
-The climate entity and **Manually operated** sensor still update normally.
+The climate entity and both manual control sensors still update normally.
 
 Enable the option under **Configure** to see each connection step, poll
 timestamps and failure counts. It takes effect without a restart or an extra
@@ -201,8 +210,11 @@ runtime counter restoration and persistent pairing protections are unchanged.
    an error does not turn into a delayed write. Close the app and confirm
    automatic recovery, the physical value and the new timestamp.
 3. Exercise power, mode, fan and single/dual targets from HA and a script.
-   Compare each result with the physical controller. Check two close actions
-   and a reload during polling. Restart with the phone connected, then
+   Compare each result with the physical controller. A dashboard change should
+   advance only **Last manual control**. A change on the wall controller should
+   advance both after the next poll. Verify that an automation advances neither.
+   Check two close actions and a reload during polling.
+   Restart with the phone connected, then
    release it. Verify no fabricated state, duplicate entities or pairing loop.
 4. Repeat on each adapter or proxy separately. See the [detailed checklist](docs/pruebas-es.md)
    for VirtualBox, rollback and reporting. Stop immediately on unexpected pairing prompts.

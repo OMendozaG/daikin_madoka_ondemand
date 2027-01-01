@@ -683,6 +683,15 @@ def _thermistor_entity_enabled(hass: HomeAssistant, address: str) -> bool:
     return False
 
 
+@dataclass
+class _PendingSetting:
+    """Origin of one local setting awaiting readback."""
+
+    value: Any
+    manual: bool
+    allow_stale: bool
+
+
 class MadokaCoordinator(DataUpdateCoordinator[dict]):
     """Poll one BRC1H controller and share the result with all its entities."""
 
@@ -732,9 +741,10 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
         else:
             self.expected_features.update(("set_point", "temperatures"))
         self._probes_complete = False
-        self.last_manual_change: datetime | None = None
+        self.last_manual_control: datetime | None = None
+        self.last_external_manual_control: datetime | None = None
         self._confirmed_settings: dict[str, Any] = {}
-        self._pending_settings: dict[str, Any] = {}
+        self._pending_settings: dict[str, _PendingSetting] = {}
         self.last_poll_error: str | None = None
         self._issue_active = False
         # Attempts spent reading the GATT device information; see
@@ -801,20 +811,25 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
         # never persists one. A new coordinator never inherits an open window
         # without a timer on it.
 
-    def note_write(self, key: str, requested: FeatureStatus) -> None:
-        """Remember a possible local change until the next fresh read.
+    def note_write(
+        self, key: str, requested: FeatureStatus, *, manual: bool
+    ) -> None:
+        """Remember the origin of a possible local change until readback.
 
         A write can reach the thermostat even if verification subsequently
         fails. Never use the requested value as the confirmed baseline.
         """
         for field_name in _CONTROL_FIELDS.get(key, ()):
             if (value := getattr(requested, field_name, None)) is not None:
-                self._pending_settings[field_name] = value
+                self._pending_settings[field_name] = _PendingSetting(
+                    value, manual, allow_stale=self.session is None
+                )
 
     def discard_mismatched_write(self, key: str, actual: FeatureStatus | None) -> None:
         """A rejected value must not suppress a later external change to it."""
         for name in _CONTROL_FIELDS.get(key, ()):
-            if getattr(actual, name, None) != self._pending_settings.get(name):
+            pending = self._pending_settings.get(name)
+            if pending is not None and getattr(actual, name, None) != pending.value:
                 self._pending_settings.pop(name, None)
 
     def confirm_poll(self, fresh: dict, now: datetime) -> None:
@@ -866,7 +881,7 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
 
     def observe_settings(self, data: dict, detected_at: datetime) -> None:
         """Compare fresh replies with the previous confirmed values per device."""
-        local_change = external_change = False
+        local_change = external_change = manual_change = False
         for key, fields in _CONTROL_FIELDS.items():
             values = data.get(key, {})
             for name in fields:
@@ -874,16 +889,31 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
                     continue
                 previous = self._confirmed_settings.get(name)
                 expected = self._pending_settings.pop(name, None)
+                # The immediate persistent read may still show the old value.
+                # Keep the origin for the follow-up read scheduled by async_boost.
+                if (
+                    expected is not None
+                    and expected.allow_stale
+                    and value == previous
+                    and value != expected.value
+                ):
+                    expected.allow_stale = False
+                    self._pending_settings[name] = expected
+                    continue
                 if previous is not None and value != previous:
-                    if value == expected:
+                    if expected is not None and value == expected.value:
                         local_change = True
+                        manual_change |= expected.manual
                     else:
                         external_change = True
                 self._confirmed_settings[name] = value
         # A mode or power change can also adjust the unit's targets and fan.
         # Take that whole read as the new reference after a local change.
         if external_change and not local_change:
-            self.last_manual_change = detected_at
+            self.last_external_manual_control = detected_at
+            manual_change = True
+        if manual_change:
+            self.last_manual_control = detected_at
 
     async def _async_update_data(self) -> dict:
         """Poll the device, persisting whatever the attempt established."""

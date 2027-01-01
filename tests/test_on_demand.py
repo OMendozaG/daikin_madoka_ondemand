@@ -34,7 +34,7 @@ from pytest_homeassistant_custom_component.common import (
 from homeassistant import config_entries
 from homeassistant.components.climate import HVACMode
 from homeassistant.const import CONF_SCAN_INTERVAL
-from homeassistant.core import callback
+from homeassistant.core import Context, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
@@ -212,7 +212,8 @@ async def test_manual_changes_use_each_new_baseline(setup_device, freezer, key, 
     await c.async_refresh()
     first = dt_util.utcnow()
     assert sensor.native_value == first == c.session.last_poll
-    assert climate.extra_state_attributes["last_manual_change"] == first
+    assert climate.extra_state_attributes["last_manual_control"] == first
+    assert climate.extra_state_attributes["last_external_manual_control"] == first
 
     freezer.tick(30)
     device.state["temperatures"] = TemperaturesStatus(24, 17)
@@ -223,6 +224,31 @@ async def test_manual_changes_use_each_new_baseline(setup_device, freezer, key, 
     device.state[key] = original
     await c.async_refresh()
     assert first < sensor.native_value == dt_util.utcnow()
+    assert c.last_external_manual_control == sensor.native_value
+
+
+@pytest.mark.parametrize("poll", [True, False])
+async def test_manual_origin_follows_the_verified_write(setup_device, freezer, poll):
+    """Keep the caller's origin while waiting for BLE, including partial reads."""
+    device, c, climate = setup_device
+    c.session.options = CommandOptions(disconnect_delay=0, poll=poll)
+    await c.async_refresh()
+    climate.async_set_context(Context(user_id="user"))
+    await climate.async_set_temperature(temperature=22, hvac_mode=HVACMode.HEAT)
+    first = dt_util.utcnow()
+    assert c.last_manual_control == first
+    assert c.last_external_manual_control is None
+
+    freezer.tick(15)
+    await climate.async_set_temperature(temperature=22)
+    assert c.last_manual_control == first
+    climate.async_set_context(Context(user_id="user", parent_id="automation"))
+    await climate.async_turn_off()
+    assert c.last_manual_control == first
+    assert c.last_external_manual_control is None
+    device.state["power_state"] = PowerStateStatus(True)
+    await c.async_refresh()
+    assert c.last_manual_control == c.last_external_manual_control == dt_util.utcnow()
 
 
 @pytest.mark.parametrize("poll", [True, False])
@@ -232,24 +258,28 @@ async def test_verified_changes_replace_manual_baseline(setup_device, freezer, p
     await c.async_refresh()
     device.state["power_state"] = PowerStateStatus(True)
     await c.async_refresh()
-    manual = c.last_manual_change
+    manual = c.last_manual_control
     assert manual is not None
     freezer.tick(10)
     await climate.async_set_temperature(temperature=22, hvac_mode=HVACMode.HEAT)
     await climate.async_set_fan_mode("low")
     await climate.async_turn_off()
     await c.async_refresh()
-    assert c.last_manual_change == manual
+    assert c.last_manual_control == manual
     assert climate.native_target_temperature == 22
     assert climate.fan_mode == "low"
     assert climate.hvac_mode == HVACMode.OFF
     device.state["power_state"] = PowerStateStatus(True)
     await c.async_refresh()
-    assert c.last_manual_change == dt_util.utcnow() > manual
+    assert c.last_manual_control == dt_util.utcnow() > manual
 
 
 @pytest.mark.parametrize("mode", [ON_DEMAND, PERSISTENT])
-async def test_manual_sensor_restores_after_reload(hass, mock_bluetooth, mode):
+@pytest.mark.parametrize("language", ["en", "es"])
+async def test_manual_sensor_restores_after_reload(
+    hass, mock_bluetooth, hass_admin_user, mode, language
+):
+    hass.config.language = language
     device = Device()
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -266,7 +296,18 @@ async def test_manual_sensor_restores_after_reload(hass, mock_bluetooth, mode):
         await hass.async_block_till_done()
         c = entry.runtime_data[MAC]
         sensor = er.async_get(hass).async_get_entity_id(
-            "sensor", DOMAIN, f"{MAC}_last_manual_change"
+            "sensor", DOMAIN, f"{MAC}_last_manual_control"
+        )
+        external = er.async_get(hass).async_get_entity_id(
+            "sensor", DOMAIN, f"{MAC}_last_external_manual_control"
+        )
+        assert sensor.endswith("_last_manual_control")
+        assert external.endswith("_last_external_manual_control")
+        assert hass.states.get(sensor).name.endswith(
+            "Último control manual" if language == "es" else "Last manual control"
+        )
+        assert hass.states.get(external).name.endswith(
+            "Último control manual externo" if language == "es" else "Last external manual control"
         )
         updated = er.async_get(hass).async_get_entity_id(
             "sensor", DOMAIN, f"{MAC}_last_update"
@@ -276,23 +317,38 @@ async def test_manual_sensor_restores_after_reload(hass, mock_bluetooth, mode):
         )
         entity = hass.states.async_entity_ids("climate")[0]
         assert hass.states.get(sensor).state == "unknown"
+        assert hass.states.get(external).state == "unknown"
         await DaikinMadokaClimate(c).async_turn_on()
         await c.async_refresh()
-        assert c.last_manual_change is None
+        assert c.last_manual_control is None
         device.state["power_state"] = PowerStateStatus(False)
         await c.async_refresh()
-        detected = c.last_manual_change
+        detected = c.last_manual_control
         assert detected is not None
         # HA timestamp sensors render UTC values with second precision.
         rendered = detected.isoformat(timespec="seconds")
         assert hass.states.get(sensor).state == rendered
-        assert hass.states.get(entity).attributes["last_manual_change"] == detected
-        device.state["power_state"] = PowerStateStatus(True)
+        assert hass.states.get(external).state == rendered
+        assert hass.states.get(entity).attributes["last_manual_control"] == detected
+        await hass.services.async_call(
+            "climate",
+            "turn_on",
+            {"entity_id": entity},
+            blocking=True,
+            context=Context(user_id=hass_admin_user.id),
+        )
+        await c.async_refresh()
+        local = c.last_manual_control
+        assert local > detected == c.last_external_manual_control
+        device.state["power_state"] = PowerStateStatus(False)
         assert await hass.config_entries.async_reload(entry.entry_id)
         await hass.async_block_till_done()
-        assert entry.runtime_data[MAC].last_manual_change == detected
-        assert hass.states.get(entity).attributes["last_manual_change"] == detected
-        assert hass.states.get(sensor).state == rendered
+        assert entry.runtime_data[MAC].last_manual_control == local
+        attrs = hass.states.get(entity).attributes
+        assert attrs["last_manual_control"] == local
+        assert attrs["last_external_manual_control"] == detected
+        assert hass.states.get(sensor).state == local.isoformat(timespec="seconds")
+        assert hass.states.get(external).state == rendered
         assert await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -352,26 +408,28 @@ async def test_post_write_read_includes_device_adjustments(setup_device):
     await climate.async_set_hvac_mode(HVACMode.HEAT)
     assert climate.fan_mode == "low"
     await c.async_refresh()
-    assert c.last_manual_change is None
+    assert c.last_manual_control is None
     device.state["fan_speed"] = FanSpeedStatus(FanSpeedEnum.HIGH, FanSpeedEnum.HIGH)
     await c.async_refresh()
-    assert c.last_manual_change == c.session.last_poll
+    assert c.last_manual_control == c.session.last_poll
 
 
 async def test_rejected_command_does_not_hide_later_manual_change(setup_device, freezer):
     device, c, climate = setup_device
     await c.async_refresh()
+    climate.async_set_context(Context(user_id="user"))
     device.failure = "ignored"
     first = c.last_full_update
     freezer.tick(15)
     with pytest.raises(HomeAssistantError):
         await climate.async_set_hvac_mode(HVACMode.HEAT)
     assert c.last_full_update == first
-    assert c.last_manual_change is None
+    assert c.last_manual_control is None
+    assert c.last_external_manual_control is None
     device.failure = None
     device.state["power_state"] = PowerStateStatus(True)
     await c.async_refresh()
-    assert c.last_manual_change == c.session.last_poll
+    assert c.last_manual_control == c.session.last_poll
 
 
 async def test_last_update_and_measurements_survive_disconnection(setup_device, freezer):
@@ -554,7 +612,7 @@ async def test_cancellation_and_unload(setup_device, unload):
         device.failure = None
         await c.async_refresh()
         assert climate.hvac_mode == HVACMode.COOL
-        assert c.last_manual_change is None
+        assert c.last_manual_control is None
 
 
 async def test_bonded_routes_only(hass):
@@ -726,10 +784,10 @@ async def test_ventilation_preset_and_fan_readback(setup_device):
     await climate.async_set_fan_mode("low")
     assert climate.fan_mode == "low"
     assert device.events.count("start") == device.events.count("stop") == 3
-    assert c.last_manual_change is None
+    assert c.last_manual_control is None
     device.state["ventilation"].fan_speed = FanSpeedEnum.HIGH
     await c.async_refresh()
-    assert c.last_manual_change == c.session.last_poll
+    assert c.last_manual_control == c.session.last_poll
 
 
 async def test_advertisement_grace_after_release(setup_device):
