@@ -102,13 +102,16 @@ and `data_stale` before acting.
 
 Each thermostat provides two sensors and matching climate attributes.
 
-| Sensor and ID suffix | When the timestamp advances |
+| Sensor and attribute key | When the timestamp advances |
 | --- | --- |
 | **Last manual control** (`last_manual_control`) | A user changes a setting directly in Home Assistant or the integration detects an external change. |
 | **Last external manual control** (`last_external_manual_control`) | A setting changes outside this integration, for example on the wall controller or in the manufacturer's app. |
 
-Both sensors use English ID suffixes in every language. Only their labels
-are translated. A Home Assistant call counts as manual when it has a user
+Home Assistant generates each sensor's entity ID from its translated name
+when first registered. Existing entity IDs stay unchanged. The attribute
+keys above remain in English.
+
+A Home Assistant call counts as manual when it has a user
 ID and no parent context. Automations and calls without a user leave both
 timestamps unchanged. Only a confirmed difference counts. The first reading
 sets a baseline and each timestamp stays unknown until its first change.

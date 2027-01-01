@@ -460,11 +460,6 @@ class MadokaManualChangeSensor(MadokaEntity, RestoreSensor):
         self._attr_translation_key = key
         self._external = external
 
-    @property
-    def suggested_object_id(self) -> str | None:
-        """Keep the entity ID suffix independent of the display language."""
-        return self._attr_translation_key
-
     async def async_added_to_hass(self) -> None:
         """Restore only the timestamp. The first read establishes the baseline."""
         await super().async_added_to_hass()

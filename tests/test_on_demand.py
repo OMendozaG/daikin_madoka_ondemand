@@ -301,8 +301,12 @@ async def test_manual_sensor_restores_after_reload(
         external = er.async_get(hass).async_get_entity_id(
             "sensor", DOMAIN, f"{MAC}_last_external_manual_control"
         )
-        assert sensor.endswith("_last_manual_control")
-        assert external.endswith("_last_external_manual_control")
+        if language == "es":
+            assert sensor.endswith("_ultimo_control_manual")
+            assert external.endswith("_ultimo_control_manual_externo")
+        else:
+            assert sensor.endswith("_last_manual_control")
+            assert external.endswith("_last_external_manual_control")
         assert hass.states.get(sensor).name.endswith(
             "Último control manual" if language == "es" else "Last manual control"
         )

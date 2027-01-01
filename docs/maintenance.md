@@ -48,11 +48,11 @@
 
 ## Last verified upstream review
 
-2027-01-01 03:22 UTC. Stable integration `v3.16.3` at `2c27f90`
-(GitHub releases API, gh unavailable). Integration and library heads are
-unchanged since December 31. Upstream CI and Validate passed. The open
-ESPHome PR #193 and pymadoka status ring PR #29 do not affect manual control
-tracking. No backports selected. Review the climate argument change in #199
+2027-01-01 14:02 UTC. Stable integration `v3.16.3` at `2c27f90`
+(GitHub releases API, gh unavailable). Upstream CI, Validate and ESPHome
+passed. Merged PRs #193 and #201 affect separate ESPHome firmware. Open
+documentation PR #202 and pymadoka status ring PR #29 do not affect sensor
+naming. No backports selected. Review the climate argument change in #199
 separately for HA 2027.1. Test the two timestamps on hardware in both modes.
 Keep branch installs working
 without `zip_release` in hacs.json. When only pre-releases exist, Marketplace
@@ -60,7 +60,8 @@ can select main and would request a nonexistent release asset for that branch.
 
 | Head | Commit | Decision |
 | --- | --- | --- |
-| main | 2c27f90 | #199 defines three climate service argument keys locally. #200 releases v3.16.3. #193 is separate firmware work. |
+| main | 3eca5a0 | #193 and #201 change ESPHome request handling and link cleanup. Excluded. |
+| docs/display-levels | fae9211 | #202 documents display levels, ESPHome deployment and pairing. Review separately. |
 | debug/esphome-getfunction-probe | 031dbe4 | Diagnostic GET probes for #175, extra firmware traffic. Excluded. |
 | debug/esphome-setpoint-args | 31b588f | Verbose firmware reply logging for #175. Excluded. |
 | fix/contended-proxy-reroute | 327f292 | Handles multiple controllers losing a shared proxy, also touches private routing counters and disconnect callbacks. Revisit after upstream review. Timeout accounting is already present on main. |
