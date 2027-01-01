@@ -48,12 +48,13 @@
 
 ## Last verified upstream review
 
-2027-01-01 14:02 UTC. Stable integration `v3.16.3` at `2c27f90`
+2027-01-01 15:04 UTC. Stable integration `v3.16.3` at `2c27f90`
 (GitHub releases API, gh unavailable). Upstream CI, Validate and ESPHome
 passed. Merged PRs #193 and #201 affect separate ESPHome firmware. Open
-documentation PR #202 and pymadoka status ring PR #29 do not affect sensor
-naming. No backports selected. Review the climate argument change in #199
-separately for HA 2027.1. Test the two timestamps on hardware in both modes.
+documentation PR #202 and pymadoka status ring PR #29 do not affect mode
+or fan selection. All heads unchanged. No backports selected. Keep the
+climate argument change in #199 separate for HA 2027.1. Test pending mode
+and fan selections and both timestamps on hardware in both connection modes.
 Keep branch installs working
 without `zip_release` in hacs.json. When only pre-releases exist, Marketplace
 can select main and would request a nonexistent release asset for that branch.

@@ -3,7 +3,7 @@
  * Ships with the daikin_madoka integration (auto-registered, no separate install).
  * Vanilla custom element: no external dependencies, works across HA versions.
  */
-const MADOKA_CARD_VERSION = "0.11.0";
+const MADOKA_CARD_VERSION = "0.12.0";
 const SETPOINT_MODES = ["cool", "heat", "auto", "heat_cool"]; // modes where a target is meaningful
 
 const MODES = {
@@ -124,8 +124,8 @@ const snap = (v, step) => Number((Math.round(v / step) * step).toFixed(2));
 // seconds to read back, so computing each press from the state HA still shows
 // turned + + + into three writes of the same value.
 const BUMP_SEND_MS = 600;
-// How long an unconfirmed target may stand in for the entity's own.
-const BUMP_PENDING_MS = 15000;
+// Bound local previews if HA never publishes a state for the request.
+const PREVIEW_MS = 15000;
 // Registry translation keys of the integration's sibling entities. The
 // entity_id is only a fallback: it is generated in the user's language.
 const SIBLING_KEYS = {
@@ -183,6 +183,7 @@ class MadokaCard extends HTMLElement {
     this._resolved = null;
     this._seen = null;
     this._pending = null;
+    this._selections = {};
     this._bumpTimer = null;
     this._expiryTimer = null;
   }
@@ -196,6 +197,7 @@ class MadokaCard extends HTMLElement {
     if (!config || !config.entity || !config.entity.startsWith("climate.")) {
       throw new Error("Set an 'entity' pointing at a climate.* entity");
     }
+    if (this._config?.entity !== config.entity) this._clearSelections();
     this._config = config;
     this._resolved = null;
     this._seen = null;
@@ -449,9 +451,29 @@ class MadokaCard extends HTMLElement {
   }
 
   /* ---------------------------- rendering ---------------------------- */
+  _displayState() {
+    const st = this._hass.states[this._config.entity];
+    if (!st || st.state === "unavailable" || st.state === "unknown") {
+      this._clearSelections();
+      return st;
+    }
+    // Bridge only the trip to HA. Once the entity reflects the choice its
+    // per-field flags own the preview, even if BLE takes longer than PREVIEW_MS.
+    for (const [field, request] of Object.entries(this._selections)) {
+      const current = field === "hvac_mode" ? st.state : st.attributes.fan_mode;
+      if (st !== request.before && current === request.value) this._clearSelection(field);
+    }
+    const { hvac_mode: mode, fan_mode: fan } = this._selections;
+    if (!mode && !fan) return st;
+    const attributes = { ...st.attributes, command_pending: true };
+    if (mode) attributes.hvac_mode_pending = true;
+    if (fan) { attributes.fan_mode = fan.value; attributes.fan_mode_pending = true; }
+    return { ...st, state: mode?.value ?? st.state, attributes };
+  }
+
   _update() {
     if (!this._hass || !this._config) return;
-    const st = this._hass.states[this._config.entity];
+    const st = this._displayState();
     const root = this.shadowRoot;
     if (!st) {
       root.getElementById("err").textContent = `Entity ${this._config.entity} not found`;
@@ -527,9 +549,13 @@ class MadokaCard extends HTMLElement {
     // mode switcher (only modes the device supports + off)
     const supported = (a.hvac_modes || MODE_ORDER).filter((m) => MODES[m]);
     const order = MODE_ORDER.filter((m) => supported.includes(m));
-    root.getElementById("modes").innerHTML = order.map((m) =>
-      `<button class="mode-btn" role="tab" data-mode="${m}" aria-selected="${m === hvac}">` +
+    const modes = root.getElementById("modes");
+    const buttons = order.map((m) =>
+      `<button class="mode-btn" role="tab" data-mode="${m}" aria-selected="${m === hvac}"` +
+      ` aria-busy="${m === hvac && !!a.hvac_mode_pending}">` +
       mdi(MODES[m].mdi) + `<span>${esc(this._modeLabel(m))}</span></button>`).join("");
+    // Keep an active pulse running across unrelated state updates.
+    if (modes.innerHTML !== buttons) modes.innerHTML = buttons;
 
     // localized static labels
     root.getElementById("fanLbl").textContent = this._t("fan");
@@ -592,9 +618,11 @@ class MadokaCard extends HTMLElement {
     const sel = this.shadowRoot.getElementById("fanSel");
     if (!modes.length) { sel.style.display = "none"; return; }
     sel.style.display = "flex";
-    sel.innerHTML = modes.map((m) =>
-      `<button class="fanbtn" data-fan="${esc(m)}" aria-pressed="${m === cur}">${esc(this._fanLabel(m))}</button>`
+    const buttons = modes.map((m) =>
+      `<button class="fanbtn" data-fan="${esc(m)}" aria-pressed="${m === cur}"` +
+      ` aria-busy="${m === cur && !!a.fan_mode_pending}">${esc(this._fanLabel(m))}</button>`
     ).join("");
+    if (sel.innerHTML !== buttons) sel.innerHTML = buttons;
   }
 
   _renderChips(ids) {
@@ -788,12 +816,12 @@ class MadokaCard extends HTMLElement {
   }
   // The target the user is heading for, while HA has not caught up with it.
   _pendingTarget() {
-    if (this._pending && Date.now() - this._pending.at > BUMP_PENDING_MS) this._pending = null;
+    if (this._pending && Date.now() - this._pending.at > PREVIEW_MS) this._pending = null;
     return this._pending ? this._pending.value : null;
   }
 
   _bump(delta) {
-    const entity = this._hass.states[this._config.entity];
+    const entity = this._displayState();
     // Fan and dry have no setpoint worth moving, and Math.round(null) is 0:
     // without this guard a press there wrote min_temp.
     if (!this._on || !entity || !SETPOINT_MODES.includes(entity.state)) return;
@@ -812,7 +840,7 @@ class MadokaCard extends HTMLElement {
     this._expiryTimer = setTimeout(() => {
       this._expiryTimer = null;
       if (this._pending === pending) { this._pending = null; this._update(); }
-    }, BUMP_PENDING_MS);
+    }, PREVIEW_MS);
     if (this._bumpTimer) clearTimeout(this._bumpTimer);
     this._bumpTimer = setTimeout(() => { this._bumpTimer = null; this._sendPending(); }, BUMP_SEND_MS);
     this._update();
@@ -828,10 +856,31 @@ class MadokaCard extends HTMLElement {
       : { temperature: sent.value },
     () => { if (this._pending === sent) { this._pending = null; this._update(); } });
   }
-  _setMode(m) { this._call("climate", "set_hvac_mode", { hvac_mode: m }); }
-  _setFan(m) { this._call("climate", "set_fan_mode", { fan_mode: m }); }
+  _clearSelection(field) {
+    clearTimeout(this._selections[field]?.timer);
+    delete this._selections[field];
+  }
+  _clearSelections() {
+    for (const field of Object.keys(this._selections)) this._clearSelection(field);
+  }
+  _select(field, value) {
+    const before = this._hass.states[this._config.entity];
+    if (!before || before.state === "unknown" || before.state === "unavailable") return;
+    this._clearSelection(field);
+    const request = this._selections[field] = { value, before };
+    const revert = () => {
+      if (this._selections[field] !== request) return;
+      this._clearSelection(field);
+      this._update();
+    };
+    request.timer = setTimeout(revert, PREVIEW_MS);
+    this._update();
+    this._call("climate", "set_" + field, { [field]: value }, revert);
+  }
+  _setMode(m) { this._select("hvac_mode", m); }
+  _setFan(m) { this._select("fan_mode", m); }
   _power() {
-    const st = this._hass.states[this._config.entity];
+    const st = this._displayState();
     const features = st.attributes.supported_features || 0;
     if (st.state === "off") {
       // The device knows the mode it was in; guessing "cool" first gave a
@@ -934,6 +983,8 @@ class MadokaCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._seen = null;
+    this._clearSelections();
     this._observer?.disconnect();
     this._visible = false;
     this._opened = null;
@@ -1222,6 +1273,15 @@ class MadokaCard extends HTMLElement {
 .mode-btn:hover { border-color:var(--accent); color:var(--ink); }
 .mode-btn[aria-selected="true"] { color:var(--madoka-on-state, #fff); border-color:transparent;
   background:linear-gradient(135deg,var(--state),var(--state-2)); box-shadow:0 6px 16px -6px color-mix(in srgb,var(--state) 80%,transparent); }
+.mode-btn[aria-busy="true"], .fanbtn[aria-busy="true"] {
+  --pending-blue: var(--madoka-pending, #1565c0);
+  background:var(--pending-blue); box-shadow:none; animation:pendingPulse 1.8s ease-in-out infinite;
+}
+@keyframes pendingPulse {
+  0%,100% { box-shadow:0 0 0 0 transparent; }
+  50% { background-color:color-mix(in srgb,var(--pending-blue) 82%,var(--bezel));
+    box-shadow:0 0 10px 3px color-mix(in srgb,var(--pending-blue) 40%,transparent); }
+}
 .mode-btn:focus-visible, .fanbtn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 /* Tile (ultra-compact) layout — config: layout: tile */
 .card.tile { flex-direction:row; align-items:center; gap:12px; padding:10px 12px; }
@@ -1263,7 +1323,10 @@ class MadokaCard extends HTMLElement {
 .card.compact .ctl { width:40px; height:40px; font-size:1.2rem; }
 .card.compact .fanrow, .card.compact .brightrow, .card.compact .graph,
 .card.compact .graphtimes { display:none !important; }
-@media (prefers-reduced-motion: reduce) { .halo, .fan.auto i.on, .reconbtn.busy, .tbtn.recon.busy { animation:none; } * { transition-duration:60ms !important; } }
+@media (prefers-reduced-motion: reduce) {
+  .halo, .fan.auto i.on, .reconbtn.busy, .tbtn.recon.busy, .mode-btn[aria-busy="true"], .fanbtn[aria-busy="true"] { animation:none; }
+  * { transition-duration:60ms !important; }
+}
 `;
   }
 }

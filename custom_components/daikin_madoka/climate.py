@@ -24,6 +24,7 @@ from homeassistant.components.climate import (
     HVACMode,
 )
 from homeassistant.components.climate.const import (
+    ATTR_FAN_MODE,
     ATTR_HVAC_MODE,
     ATTR_TARGET_TEMP_HIGH,
     ATTR_TARGET_TEMP_LOW,
@@ -197,8 +198,8 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
 
     @contextmanager
     def _preview(self, values: dict[str, Any]) -> Iterator[None]:
-        """Let the UI edit the requested mode while BLE is still connecting."""
-        if self.coordinator.session is None or not self.coordinator.data:
+        """Show requested settings without changing the last device reading."""
+        if not self.coordinator.data:
             yield
             return
         token = object()
@@ -211,6 +212,15 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
             del self._pending[token]
             self._attr_assumed_state = bool(self._pending)
             self.coordinator.async_update_listeners()
+
+    async def _async_set_control(
+        self, action: str, values: dict[str, Any], *writes: Write
+    ) -> None:
+        """Keep the selection provisional through the device readback."""
+        with self._preview(values):
+            await self._async_execute(action, *writes)
+            if self.coordinator.session is None and self.coordinator.data:
+                await self.coordinator.async_wait_for_readback(writes)
 
     def _requested(self, key: str) -> Any:
         """Latest in-flight request for one field, separate from confirmed data."""
@@ -225,11 +235,14 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
         session = self.coordinator.session
         attrs = {
             "madoka_sync_on_open": self.coordinator.sync_on_open,
+            "command_pending": bool(self._pending),
+            "hvac_mode_pending": self._requested(ATTR_HVAC_MODE) is not None,
+            "fan_mode_pending": self._requested(ATTR_FAN_MODE) is not None,
             "last_manual_control": self.coordinator.last_manual_control,
             "last_external_manual_control": self.coordinator.last_external_manual_control,
         }
         if session is not None:
-            attrs.update(data_stale=session.stale, command_pending=bool(self._pending))
+            attrs["data_stale"] = session.stale
         return attrs
 
     @property
@@ -608,9 +621,9 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
         mode); every other mode writes the operation mode and turns the unit
         on in the same session.
         """
-        writes = self._hvac_writes(hvac_mode)
-        with self._preview({ATTR_HVAC_MODE: hvac_mode}):
-            await self._async_execute("set HVAC mode", *writes)
+        await self._async_set_control(
+            "set HVAC mode", {ATTR_HVAC_MODE: hvac_mode}, *self._hvac_writes(hvac_mode)
+        )
 
     def _hvac_writes(self, hvac_mode: HVACMode) -> list[Write]:
         writes: list[Write] = []
@@ -626,7 +639,9 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
 
     @property
     def fan_mode(self) -> str | None:
-        """Return the fan setting."""
+        """Return the requested speed while waiting for the device."""
+        if (requested := self._requested(ATTR_FAN_MODE)) is not None:
+            return requested
         if self._is_ventilation:
             status = self._ventilation_status
             if status is None or status.fan_speed is None:
@@ -649,24 +664,18 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
 
     async def async_set_fan_mode(self, fan_mode: str) -> None:
         """Set fan mode."""
-        if self._is_ventilation:
-            await self._async_execute(
-                "set fan mode",
-                (
-                    "ventilation",
-                    VentilationStatus(fan_speed=HA_FAN_MODE_TO_DAIKIN.get(fan_mode)),
-                ),
+        if fan_mode not in self.fan_modes:
+            raise ServiceValidationError(
+                f"Fan mode {fan_mode} is not supported by this device"
             )
-            return
-        await self._async_execute(
-            "set fan mode",
-            (
-                "fan_speed",
-                FanSpeedStatus(
-                    HA_FAN_MODE_TO_DAIKIN.get(fan_mode),
-                    HA_FAN_MODE_TO_DAIKIN.get(fan_mode),
-                ),
-            ),
+        speed = HA_FAN_MODE_TO_DAIKIN[fan_mode]
+        write: Write = (
+            ("ventilation", VentilationStatus(fan_speed=speed))
+            if self._is_ventilation
+            else ("fan_speed", FanSpeedStatus(speed, speed))
+        )
+        await self._async_set_control(
+            "set fan mode", {ATTR_FAN_MODE: fan_mode}, write
         )
 
     @property
@@ -719,10 +728,14 @@ class DaikinMadokaClimate(MadokaEntity, ClimateEntity):
     async def async_turn_on(self) -> None:
         """Turn device on."""
         mode = self._daikin_to_mode.get(self._device_mode)
-        with self._preview({ATTR_HVAC_MODE: mode}):
-            await self._async_execute("turn on", ("power_state", PowerStateStatus(True)))
+        await self._async_set_control(
+            "turn on", {ATTR_HVAC_MODE: mode}, ("power_state", PowerStateStatus(True))
+        )
 
     async def async_turn_off(self) -> None:
         """Turn device off."""
-        with self._preview({ATTR_HVAC_MODE: HVACMode.OFF}):
-            await self._async_execute("turn off", ("power_state", PowerStateStatus(False)))
+        await self._async_set_control(
+            "turn off",
+            {ATTR_HVAC_MODE: HVACMode.OFF},
+            ("power_state", PowerStateStatus(False)),
+        )

@@ -55,11 +55,13 @@ class MadokaEntity(CoordinatorEntity[MadokaCoordinator]):
             for key, status in writes:
                 feature = getattr(self.controller, key)
                 previous = feature.status
-                await feature.update(status)
-                # pymadoka stores the requested object on ACK. Keep displaying
-                # the last read until the boost gets the device's actual value.
-                if feature.status is status:
-                    feature.status = previous
+                try:
+                    await feature.update(status)
+                finally:
+                    # A failed or cancelled write must not leave the requested
+                    # object behind as the reading used when the preview ends.
+                    if feature.status is status:
+                        feature.status = previous
                 self.coordinator.note_write(key, status, manual=manual)
         except (ConnectionAbortedError, ConnectionException, TimeoutError) as err:
             raise HomeAssistantError(

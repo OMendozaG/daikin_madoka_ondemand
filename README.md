@@ -91,12 +91,20 @@ The following options are enabled by default.
   Disable this option to avoid taking the phone's slot when looking at HA.
   The visual card editor can also disable sync for an individual card.
 
-During an on-demand mode or temperature change the climate entity immediately
-shows the requested setting. `command_pending` and HA's `assumed_state` flag
-it as provisional. You can adjust the target while connecting. A failed
-verification restores the last confirmed display and marks the data stale.
-Automations that need confirmed values should check both `command_pending`
-and `data_stale` before acting.
+On `main` (after `v3.16.3b5`), the climate entity shows the requested HVAC mode
+and fan speed while the device is responding in either connection mode.
+The bundled Madoka card
+highlights each pending selection in pulsing blue (steady blue with reduced
+motion). Each button returns to its normal colour after its own readback.
+Home Assistant's built-in selectors use their own styling.
+
+`hvac_mode_pending` and `fan_mode_pending` identify the settings awaiting
+confirmation. `command_pending` and HA's `assumed_state` cover all active
+previews, including on-demand temperature changes. You can still adjust the
+target while connecting. If verification fails, the preview clears and the
+device reading is shown again. On-demand connections also mark the data
+stale. Automations that need confirmed values should wait for
+`command_pending` to clear and check `data_stale` when available.
 
 ## Manual control timestamps
 
@@ -216,7 +224,9 @@ runtime counter restoration and persistent pairing protections are unchanged.
    Compare each result with the physical controller. A dashboard change should
    advance only **Last manual control**. A change on the wall controller should
    advance both after the next poll. Verify that an automation advances neither.
-   Check two close actions and a reload during polling.
+   Change mode and fan speed in quick succession. Check that the selected
+   buttons turn blue immediately, then settle independently as each reading
+   arrives. Test a reload during polling.
    Restart with the phone connected, then
    release it. Verify no fabricated state, duplicate entities or pairing loop.
 4. Repeat on each adapter or proxy separately. See the [detailed checklist](docs/pruebas-es.md)
@@ -777,6 +787,7 @@ theme YAML (without the leading dashes) to repaint the card:
 | Variable | What it colours |
 |---|---|
 | `madoka-accent` | Focus rings, hover borders, chip tint (falls back to `primary-color`) |
+| `madoka-pending` | Selected mode and fan speed while waiting for device confirmation |
 | `madoka-mode-heat`, `-cool`, `-auto`, `-dry`, `-fan`, `-off` | The mode colour (dial halo, arc, mode button, graph); add `-2` for the second gradient stop |
 | `madoka-face`, `madoka-face-2`, `madoka-bezel`, `madoka-face-edge` | The dial's "device face" |
 | `madoka-screen-ink`, `madoka-dev-ink`, `madoka-dev-soft`, `madoka-dev-hairline` | Text and hairlines drawn on the dial |

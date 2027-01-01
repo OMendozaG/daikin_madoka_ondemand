@@ -35,6 +35,7 @@ def test_rapid_presses_accumulate_into_one_write(results: dict) -> None:
 
 def test_no_setpoint_is_written_outside_a_setpoint_mode(results: dict) -> None:
     assert results["no_setpoint_write_in_fan_mode"] == 0
+    assert results["no_setpoint_write_while_switching_to_fan"] == ["set_hvac_mode"]
 
 
 def test_changing_the_layout_rebuilds_the_card(results: dict) -> None:
@@ -211,3 +212,43 @@ def test_sync_on_open_is_scoped_and_coalesced(results: dict) -> None:
 
 def test_pending_controls_remain_editable(results: dict) -> None:
     assert results["pending_controls"] == {"title": "Madoka · Pendiente", "temps": [26]}
+
+
+def test_selections_follow_clicks_then_independent_readbacks(results: dict) -> None:
+    pending = "Madoka · Pending"
+    both = ["heat pending", "high pending", pending]
+    assert results["independent_selections"] == {
+        "mode": ["heat pending", "low", pending],
+        "both": both,
+        "stale": both,
+        "reading": both,
+        "fan": ["heat", "high pending", pending],
+        "done": ["heat", "high", "Madoka"],
+        "calls": [
+            {
+                "domain": "climate",
+                "service": "set_hvac_mode",
+                "data": {"entity_id": "climate.salon", "hvac_mode": "heat"},
+            },
+            {
+                "domain": "climate",
+                "service": "set_fan_mode",
+                "data": {"entity_id": "climate.salon", "fan_mode": "high"},
+            },
+        ],
+    }
+
+
+def test_rejection_only_reverts_the_matching_selection(results: dict) -> None:
+    assert results["superseded_and_rejected_selections"] == {
+        "newer": ["fan_only pending", "low", "Madoka · Pending"],
+        "done": ["cool", "low", "Madoka"],
+        "unhandled": 0,
+    }
+
+
+def test_local_selection_expires_and_cannot_move_to_another_entity(results: dict) -> None:
+    assert results["selection_expiry_and_reconfiguration"] == {
+        "expired": ["cool", "low", "Madoka"],
+        "changed": ["cool", "low", "Madoka"],
+    }

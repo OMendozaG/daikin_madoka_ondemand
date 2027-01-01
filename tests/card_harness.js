@@ -130,7 +130,68 @@ function makeCard(config, hass) {
 }
 const setTemps = (hass) => hass.calls.filter((c) => c.service === "set_temperature").map((c) => c.data.temperature);
 
+function selections(card) {
+  const selected = (id) => {
+    const buttons = card.shadowRoot.getElementById(id).innerHTML.match(/<button [^>]+>/g);
+    const active = buttons.filter((b) => /aria-(selected|pressed)="true"/.test(b));
+    const busy = buttons.filter((b) => b.includes('aria-busy="true"'));
+    if (active.length !== 1 || busy.some((b) => b !== active[0])) throw Error("Invalid selection");
+    const value = active[0].match(/data-(?:mode|fan)="([^"]+)"/)[1];
+    return busy.length ? value + " pending" : value;
+  };
+  return [selected("modes"), selected("fanSel"), card.shadowRoot.getElementById("title").textContent];
+}
+
 const scenarios = {
+  async independent_selections() {
+    const hass = makeHass();
+    const card = makeCard({}, hass);
+    card._setMode("heat");
+    const mode = selections(card);
+    card._setFan("high");
+    const both = selections(card);
+    await settle(); // A resolved service promise alone is not a device reading.
+    card.hass = makeHass({ attrs: { current_temperature: 23 } });
+    const stale = selections(card);
+    card.hass = makeHass({ state: "heat", attrs: {
+      command_pending: true, hvac_mode_pending: true, fan_mode: "high", fan_mode_pending: true,
+    } });
+    flushTimers(); // BLE can take longer than the local preview window.
+    const reading = selections(card);
+    card.hass = makeHass({ state: "heat", attrs: {
+      command_pending: true, hvac_mode_pending: false, fan_mode: "high", fan_mode_pending: true,
+    } });
+    const fan = selections(card);
+    card.hass = makeHass({ state: "heat", attrs: { fan_mode: "high" } });
+    return { mode, both, stale, reading, fan, done: selections(card), calls: hass.calls };
+  },
+  async superseded_and_rejected_selections() {
+    const hass = makeHass();
+    const failures = [];
+    hass.callService = () => new Promise((resolve, reject) => failures.push(reject));
+    const card = makeCard({}, hass);
+    card._setMode("heat");
+    card._setMode("fan_only");
+    card._setFan("high");
+    failures[0](new Error("first mode failed"));
+    failures[2](new Error("fan failed"));
+    await settle();
+    const newer = selections(card);
+    failures[1](new Error("second mode failed"));
+    await settle();
+    return { newer, done: selections(card), unhandled: unhandled.length };
+  },
+  selection_expiry_and_reconfiguration() {
+    const card = makeCard({}, makeHass());
+    card._setMode("heat");
+    card._setFan("high");
+    flushTimers();
+    const expired = selections(card);
+    card._setFan("high");
+    card.hass = makeHass({ states: { "climate.other": makeHass().states[ENTITY] } });
+    card.setConfig({ entity: "climate.other" });
+    return { expired, changed: selections(card) };
+  },
   // Three quick presses must end at +3, not at +1 three times.
   rapid_presses_accumulate() {
     const hass = makeHass();
@@ -146,6 +207,14 @@ const scenarios = {
     card._bump(1);
     flushTimers();
     return hass.calls.length;
+  },
+  no_setpoint_write_while_switching_to_fan() {
+    const hass = makeHass();
+    const card = makeCard({}, hass);
+    card._setMode("fan_only");
+    card._bump(1);
+    flushTimers();
+    return hass.calls.map((call) => call.service);
   },
   // Editing `layout` on a live card must rebuild it, not render a tile into the dial.
   layout_switch_rebuilds() {

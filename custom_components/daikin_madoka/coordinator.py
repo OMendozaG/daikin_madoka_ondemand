@@ -64,7 +64,7 @@ from .const import (
     THERMISTOR_SENSORS,
     TIMEOUT_BACKOFF_INTERVAL_S,
 )
-from .session import CommandOptions, DemandSession
+from .session import CommandOptions, DemandSession, Write
 from .util import device_for_address, entry_macs, lift_unbonded_steering
 
 _LOGGER = logging.getLogger(__name__)
@@ -831,6 +831,38 @@ class MadokaCoordinator(DataUpdateCoordinator[dict]):
             pending = self._pending_settings.get(name)
             if pending is not None and getattr(actual, name, None) != pending.value:
                 self._pending_settings.pop(name, None)
+
+    async def async_wait_for_readback(self, writes: tuple[Write, ...]) -> None:
+        """Keep a persistent preview through a deferred or stale first refresh."""
+        # observe_settings consumes these objects on fresh replies. A newer
+        # write replaces them, even if it requests the same value again.
+        waiting = {
+            name: pending
+            for key, status in writes
+            for name in _CONTROL_FIELDS[key]
+            if (pending := self._pending_settings.get(name)) is not None
+            and pending.value == getattr(status, name, None)
+        }
+        if not waiting or not self.last_update_success:
+            return
+        done = asyncio.Event()
+
+        @callback
+        def check() -> None:
+            if not self.last_update_success or not any(
+                self._pending_settings.get(k) is item for k, item in waiting.items()
+            ):
+                done.set()
+
+        unsubscribe = self.async_add_listener(check)
+        try:
+            # A silent register must not leave the selector stuck indefinitely.
+            async with asyncio.timeout(BOOST_DELAY + POLL_TIMEOUT):
+                await done.wait()
+        except TimeoutError:
+            pass
+        finally:
+            unsubscribe()
 
     def confirm_poll(self, fresh: dict, now: datetime) -> None:
         """Publish read-only measurements without feeding stale data into writes."""

@@ -907,6 +907,82 @@ async def test_connection_events_and_live_verbose_option(hass, mock_bluetooth, f
         assert await hass.config_entries.async_unload(entry.entry_id)
 
 
+@pytest.mark.parametrize("mode", [ON_DEMAND, PERSISTENT])
+@pytest.mark.parametrize(("field", "value"), [("hvac_mode", "heat"), ("fan_mode", "low")])
+async def test_selector_preview_until_readback(hass, mock_bluetooth, mode, field, value):
+    """Native climate controls receive the choice before a delayed GET finishes."""
+    device = Device()
+    device.state["power_state"] = PowerStateStatus(True)
+    entry = MockConfigEntry(
+        domain=DOMAIN, data={CONF_MAC: MAC}, options={CONF_CONNECTION_MODE: mode}
+    )
+    entry.add_to_hass(hass)
+    with (
+        patch("custom_components.daikin_madoka.Controller", device.factory),
+        patch("custom_components.daikin_madoka.async_register_card", AsyncMock()),
+        patch(f"{BT}.async_address_present", return_value=True),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        entity = hass.states.async_entity_ids("climate")[0]
+        device.failure = "delay"
+        action = asyncio.create_task(
+            hass.services.async_call(
+                "climate", f"set_{field}", {"entity_id": entity, field: value}, blocking=True
+            )
+        )
+        try:
+            await asyncio.wait_for(device.entered.wait(), 2)
+            state = hass.states.get(entity)
+            assert state.state == ("heat" if field == "hvac_mode" else "cool")
+            assert state.attributes["fan_mode"] == ("low" if field == "fan_mode" else "high")
+            assert state.attributes["command_pending"] and state.attributes["assumed_state"]
+            assert state.attributes["hvac_mode_pending"] == (field == "hvac_mode")
+            assert state.attributes["fan_mode_pending"] == (field == "fan_mode")
+            data = entry.runtime_data[MAC].data
+            assert data["operation_mode"]["operation_mode"] == OperationModeEnum.COOL
+            assert data["fan_speed"]["cooling_fan_speed"] == FanSpeedEnum.HIGH
+        finally:
+            device.release.set()
+            await asyncio.wait_for(action, 3)
+        final = hass.states.get(entity)
+        assert final.state == state.state
+        assert final.attributes["fan_mode"] == state.attributes["fan_mode"]
+        assert not final.attributes.get("assumed_state")
+        assert not final.attributes["command_pending"]
+        assert not final.attributes["hvac_mode_pending"]
+        assert not final.attributes["fan_mode_pending"]
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_queued_fan_and_mode_previews_are_independent(setup_device):
+    device, c, climate = setup_device
+    await c.async_refresh()
+    device.failure = "connecting"
+    mode = asyncio.create_task(climate.async_set_hvac_mode(HVACMode.HEAT))
+    await asyncio.wait_for(device.entered.wait(), 2)
+    fan = asyncio.create_task(climate.async_set_fan_mode("low"))
+    await asyncio.sleep(0)
+    assert climate.hvac_mode == HVACMode.HEAT and climate.fan_mode == "low"
+    assert climate.extra_state_attributes["hvac_mode_pending"]
+    assert climate.extra_state_attributes["fan_mode_pending"]
+
+    # Reject the fan write after the mode has been independently confirmed.
+    def reject_fan():
+        if not climate.extra_state_attributes["hvac_mode_pending"]:
+            device.failure = "ignored"
+
+    remove = c.async_add_listener(reject_fan)
+    device.release.set()
+    await mode
+    with pytest.raises(HomeAssistantError):
+        await fan
+    remove()
+    assert climate.hvac_mode == HVACMode.HEAT and climate.fan_mode == "high"
+    assert not climate.extra_state_attributes["command_pending"]
+    assert not climate.assumed_state
+
+
 async def test_default_entry_and_held_link_unload(hass, mock_bluetooth):
     assert await async_setup_component(hass, "homeassistant", {})
     device = Device()

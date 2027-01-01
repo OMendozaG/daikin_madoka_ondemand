@@ -1,5 +1,6 @@
 """Tests for the climate entity: mode/fan mappings, setpoints, power."""
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -1108,3 +1109,45 @@ async def test_persistent_delayed_confirmation(hass: HomeAssistant, manual: bool
     coordinator.observe_settings({"power_state": {"turn_on": False}}, confirmed)
     assert coordinator.last_external_manual_control is None
     assert coordinator.last_manual_control == (confirmed if manual else None)
+
+
+@pytest.mark.parametrize("applied", [True, False])
+async def test_fan_preview_survives_a_stale_first_poll(hass: HomeAssistant, applied: bool) -> None:
+    """Keep the request visible until the follow-up read settles the speed."""
+    controller = _mock_controller()
+    entity = _entity(hass, controller)
+    coordinator = entity.coordinator
+    initial = {"fan_speed": vars(controller.fan_speed.status)}
+    coordinator.data = initial
+    coordinator.observe_settings(initial, dt_util.utcnow())
+    task = asyncio.create_task(entity.async_set_fan_mode(FAN_LOW))
+    await asyncio.sleep(0)
+    coordinator.observe_settings(initial, dt_util.utcnow())
+    coordinator.async_update_listeners()
+    await asyncio.sleep(0)
+    assert entity.fan_mode == FAN_LOW and entity.extra_state_attributes["fan_mode_pending"]
+    assert controller.fan_speed.status.cooling_fan_speed is FanSpeedEnum.HIGH
+    if applied:
+        controller.fan_speed.status = FanSpeedStatus(FanSpeedEnum.LOW, FanSpeedEnum.LOW)
+    coordinator.observe_settings({"fan_speed": vars(controller.fan_speed.status)}, dt_util.utcnow())
+    coordinator.async_update_listeners()
+    await asyncio.wait_for(task, 1)
+    assert entity.fan_mode == (FAN_LOW if applied else FAN_HIGH)
+    assert not entity.assumed_state and not entity.extra_state_attributes["command_pending"]
+
+
+async def test_failed_persistent_fan_write_drops_preview_and_ack(hass: HomeAssistant) -> None:
+    controller = _mock_controller()
+    entity = _entity(hass, controller)
+    entity.coordinator.data = {"fan_speed": vars(controller.fan_speed.status)}
+
+    async def fail(status):
+        assert entity.assumed_state and entity.fan_mode == FAN_LOW
+        controller.fan_speed.status = status
+        raise ConnectionException("lost link")
+
+    controller.fan_speed.update.side_effect = fail
+    with pytest.raises(HomeAssistantError):
+        await entity.async_set_fan_mode(FAN_LOW)
+    assert entity.fan_mode == FAN_HIGH
+    assert not entity.extra_state_attributes["command_pending"]
